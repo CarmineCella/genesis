@@ -27,9 +27,23 @@
 struct Val;
 using List = std::vector<Val>;
 using Ptr = std::shared_ptr<const List>;
-struct Sym { std::string n; bool operator==(const Sym& o) const { return n == o.n; } };
-struct Prim { const char* name; int n; Val (*f)(List&); bool operator==(const Prim& o) const { return f == o.f; } };
-struct Val { std::variant<Ptr, double, std::string, Sym, Prim> v; };  // null Ptr = nil = empty list = false
+struct Sym {
+    std::string n;
+    bool operator==(const Sym& o) const {
+        return n == o.n;
+    }
+};
+struct Prim {
+    const char* name;
+    int n;
+    Val (*f)(List&);
+    bool operator==(const Prim& o) const {
+        return f == o.f;
+    }
+};
+struct Val {
+    std::variant<Ptr, double, std::string, Sym, Prim> v;
+};  // null Ptr = nil = empty list = false
 using Frame = std::map<std::string, Val>;                             // one function call's variables
 struct Eof {};                                                        // the reader ran out of input
 
@@ -54,46 +68,87 @@ const std::string LAMBDA = "lambda";
 }
 struct Guard {  // one per eval/read/print call: counts depth, restores the function name
     const std::string* saved = fun;
-    Guard() { if (++depth > MAX_DEPTH) { depth--; fail("recursion too deep"); } }
-    ~Guard() { depth--; fun = saved; }
+    Guard() {
+        if (++depth > MAX_DEPTH) {
+            depth--;
+            fail("recursion too deep");
+        }
+    }
+    ~Guard() {
+        depth--;
+        fun = saved;
+    }
 };
 void drop(const List* p) {  // frees a list without recursing: its sub-lists queue up instead
     static bool busy = false;
     dead.push_back(p);
     if (busy) return;
     busy = true;
-    while (!dead.empty()) { const List* l = dead.back(); dead.pop_back(); delete l; }
+    while (!dead.empty()) {
+        const List* l = dead.back();
+        dead.pop_back();
+        delete l;
+    }
     busy = false;
 }
-Val mk(List l) { return l.empty() ? Val{} : Val{Ptr(new List(std::move(l)), drop)}; }
-template <class T> bool is(const Val& x) { return std::holds_alternative<T>(x.v); }
-bool truthy(const Val& x) { return !is<Ptr>(x) || std::get<Ptr>(x.v); }
+Val mk(List l) {
+    return l.empty() ? Val{} :
+           Val{Ptr(new List(std::move(l)), drop)};
+}
+template <class T> bool is(const Val& x) {
+    return std::holds_alternative<T>(x.v);
+}
+bool truthy(const Val& x) {
+    return !is<Ptr>(x) || std::get<Ptr>(x.v);
+}
 
 // --------------------------------------------------------------- 2. printer
 void print(const Val& x, std::ostream& o, bool raw = false) {  // raw: a string without its quotes
     Guard g;
     if (auto p = std::get_if<Ptr>(&x.v)) {
-        if (!*p) { o << "nil"; return; }
+        if (!*p) {
+            o << "nil";
+            return;
+        }
         o << '(';
-        for (size_t i = 0; i < (*p)->size(); i++) { if (i) o << ' '; print((**p)[i], o); }
+        for (size_t i = 0; i < (*p)->size(); i++) {
+            if (i) o << ' ';
+            print((**p)[i], o);
+        }
         o << ')';
     } else if (auto d = std::get_if<double>(&x.v)) {
-        char b[32]; snprintf(b, sizeof b, "%.15g", *d); o << b;
+        char b[32];
+        snprintf(b, sizeof b, "%.15g", *d);
+        o << b;
     } else if (auto s = std::get_if<std::string>(&x.v)) o << (raw ? "" : "\"") << *s << (raw ? "" : "\"");
     else if (auto y = std::get_if<Sym>(&x.v)) o << y->n;
     else o << "<" << std::get<Prim>(x.v).name << ">";
 }
-std::string show(const Val& x) { std::ostringstream o; print(x, o); return o.str(); }
+std::string show(const Val& x) {
+    std::ostringstream o;
+    print(x, o);
+    return o.str();
+}
 
 // typed access: every type error in the language comes from these functions
 template <class T> const T& as(const Val& x, const char* what) {
     if (auto p = std::get_if<T>(&x.v)) return *p;
     fail(std::string("expected ") + what + ", got " + show(x));
 }
-double num(const Val& x) { return as<double>(x, "a number"); }
-const std::string& str(const Val& x) { return as<std::string>(x, "a string"); }
-const std::string& sym(const Val& x) { return as<Sym>(x, "a symbol").n; }
-const List& lst(const Val& x) { static const List e; auto& p = as<Ptr>(x, "a list"); return p ? *p : e; }
+double num(const Val& x) {
+    return as<double>(x, "a number");
+}
+const std::string& str(const Val& x) {
+    return as<std::string>(x, "a string");
+}
+const std::string& sym(const Val& x) {
+    return as<Sym>(x, "a symbol").n;
+}
+const List& lst(const Val& x) {
+    static const List e;
+    auto& p = as<Ptr>(x, "a list");
+    return p ? *p : e;
+}
 const Val& arg(const List& a, size_t i) {
     if (i >= a.size()) fail("missing argument " + std::to_string(i + 1));
     return a[i];
@@ -129,8 +184,10 @@ Val read(const std::string& s, size_t& i, bool toplevel = true) {
     if (c == '"') {
         std::string t;
         for (; i < s.size() && s[i] != '"'; i++) {
-            if (s[i] == '\\' && i + 1 < s.size()) { i++; t += s[i] == 'n' ? '\n' : s[i]; }
-            else t += s[i];
+            if (s[i] == '\\' && i + 1 < s.size()) {
+                i++;
+                t += s[i] == 'n' ? '\n' : s[i];
+            } else t += s[i];
         }
         if (i++ >= s.size()) throw Eof{};
         return Val{t};
@@ -141,7 +198,8 @@ Val read(const std::string& s, size_t& i, bool toplevel = true) {
     char* end;
     double d = strtod(t.c_str(), &end);
     if (*end == 0) return Val{d};
-    return t == "nil" ? Val{} : Val{Sym{t}};
+    return t == "nil" ? Val{} :
+           Val{Sym{t}};
 }
 
 // ------------------------------------------------------------ 4. primitives
@@ -160,24 +218,28 @@ const Prim prims[] = {  // name, number of arguments (-1: the primitive checks),
     P("<", 2, return num(a[0]) < num(a[1]) ? T : Val{};),
     P("eq", 2, return a[0].v == a[1].v ? T : Val{};),  // atoms by value, lists by identity
     P("type-of", 1, static const char* n[] = {"list", "number", "string", "symbol", "primitive"};
-                    return Val{Sym{n[a[0].v.index()]}};),
+      return Val{Sym{n[a[0].v.index()]}};),
     P("list", -1, return mk(a);),
     P("length", 1, return Val{double(is<std::string>(a[0]) ? str(a[0]).size() : lst(a[0]).size())};),
     P("nth", 2, double n = num(a[0]); const List& l = lst(a[1]);
-                return n >= 0 && n < l.size() ? l[size_t(n)] : Val{};),
-    P("append", -1, if (!a.empty() && is<std::string>(a[0])) { std::string r; for (auto& x : a) r += str(x); return Val{r}; }
-                    List r; for (auto& x : a) r.insert(r.end(), lst(x).begin(), lst(x).end()); return mk(r);),
-    P("subseq", -1, bool s = is<std::string>(arg(a, 0)); double n = s ? str(a[0]).size() : lst(a[0]).size();
-                    double b = num(arg(a, 1)), e = a.size() > 2 ? num(a[2]) : n;
-                    if (!(b >= 0 && b <= e && e <= n)) fail("range out of bounds");  // written so that NaN fails
-                    if (s) return Val{str(a[0]).substr(size_t(b), size_t(e) - size_t(b))};
-                    return mk(List(lst(a[0]).begin() + size_t(b), lst(a[0]).begin() + size_t(e)));),
-    P("apply", 2, List r = lst(a[1]); return call(a[0], r);),
-    P("princ", 1, print(a[0], std::cout, true); return a[0];),
-    P("load", 1, std::ifstream f(str(a[0])); if (!f) fail("cannot open " + str(a[0]));
-                 if (loading > 32) fail("load nested too deep");
-                 loading++; repl(f, str(a[0])); loading--; return T;),
-};
+      return n >= 0 && n < l.size() ? l[size_t(n)] : Val{};),
+    P("append", -1, if (!a.empty() && is<std::string>(a[0])) {
+    std::string r;
+    for (auto& x : a) r += str(x);
+        return Val{r};
+    }
+    List r; for (auto& x : a) r.insert(r.end(), lst(x).begin(), lst(x).end()); return mk(r);),
+        P("subseq", -1, bool s = is<std::string>(arg(a, 0)); double n = s ? str(a[0]).size() : lst(a[0]).size();
+          double b = num(arg(a, 1)), e = a.size() > 2 ? num(a[2]) : n;
+          if (!(b >= 0 && b <= e && e <= n)) fail("range out of bounds");  // written so that NaN fails
+          if (s) return Val{str(a[0]).substr(size_t(b), size_t(e) - size_t(b))};
+              return mk(List(lst(a[0]).begin() + size_t(b), lst(a[0]).begin() + size_t(e)));),
+                P("apply", 2, List r = lst(a[1]); return call(a[0], r);),
+                P("princ", 1, print(a[0], std::cout, true); return a[0];),
+                P("load", 1, std::ifstream f(str(a[0])); if (!f) fail("cannot open " + str(a[0]));
+                  if (loading > 32) fail("load nested too deep");
+                      loading++; repl(f, str(a[0])); loading--; return T;),
+                    };
 
 // ------------------------------------------------------------- 5. evaluator
 Frame bind(const Val& f, List& args) {  // f is (lambda (params) body...)
@@ -199,7 +261,8 @@ Val run(const Prim& p, List& args) {  // a primitive call: arity checked here, n
 Val call(const Val& f, List& args) {  // used by apply
     if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args);
     Guard g;
-    fun = &LAMBDA; prim = nullptr;
+    fun = &LAMBDA;
+    prim = nullptr;
     Frame fr = bind(f, args);
     Val r;
     for (size_t i = 2; i < lst(f).size(); i++) r = eval(lst(f)[i], &fr);
@@ -277,27 +340,38 @@ void repl(std::istream& in, const std::string& file) {  // file "" is the intera
     bool echo = file.empty();
     std::string buf, line;
     int nread = 0;
-    auto where = [&](size_t done) { if (!echo) std::cout << file << ':' << nread - std::count(buf.begin() + done, buf.end(), '\n') + 1 << ": "; };
+    auto where = [&](size_t done) {
+        if (!echo) std::cout << file << ':' << nread - std::count(buf.begin() + done, buf.end(), '\n') + 1 << ": ";
+    };
     while (echo && std::cout << (buf.empty() ? "> " : "  ") << std::flush, std::getline(in, line)) {
         buf += line + '\n';
         nread++;
         size_t i = 0, done = 0;
         try {
             for (;;) {
-                skip(buf, i); done = i;
-                prim = nullptr; fun = nullptr;
+                skip(buf, i);
+                done = i;
+                prim = nullptr;
+                fun = nullptr;
                 Val v = eval(read(buf, i), &top);
-                if (echo) { print(v, std::cout); std::cout << '\n'; }
+                if (echo) {
+                    print(v, std::cout);
+                    std::cout << '\n';
+                }
             }
-        }
-        catch (Eof&) { buf.erase(0, done); }  // nothing left, or an incomplete form: keep reading
-        catch (std::exception& e) {           // in a file, say where the failing form starts
+        } catch (Eof&) {
+            buf.erase(0, done);    // nothing left, or an incomplete form: keep reading
+        } catch (std::exception& e) {         // in a file, say where the failing form starts
             where(done);
             std::cout << "error: " << e.what() << '\n';
-            prim = nullptr; buf.clear();
+            prim = nullptr;
+            buf.clear();
         }
     }
-    if (!buf.empty()) { where(0); std::cout << "error: unexpected end of input\n"; }
+    if (!buf.empty()) {
+        where(0);
+        std::cout << "error: unexpected end of input\n";
+    }
 }
 
 // --------------------------------------------------------------- 7. prelude
