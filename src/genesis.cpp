@@ -1,5 +1,6 @@
-// genesis.cpp -- the command-line program: runs files, or starts the REPL.
-// (c) 2026 by Carmine-Emanuele Cella
+// genesis.cpp 
+// (c) by Carmine-Emanuele Cella
+//
 
 #include "genesis.h"
 #include <csignal>

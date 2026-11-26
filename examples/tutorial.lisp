@@ -175,6 +175,18 @@
 (defun factorial (n) (if (< n 2) 1 (* n (factorial (- n 1)))))
 (println (factorial 10))              ; => 3628800
 
+; return leaves the function at once with a value, also from inside a loop.
+(defun index-of (x l) {
+    (set i 0)
+    (while (< i (length l)) {
+        (if (equal (elt l i) x) (return i))
+        (set i (+ i 1))
+    })
+    nil
+})
+(println (index-of 'c '(a b c d)))    ; => 2
+(println (index-of 'z '(a b c d)))    ; => nil
+
 
 ; -------------------------------------------------------------- 7. sequences
 ; Lists, strings and arrays are all sequences. These functions work on all three.

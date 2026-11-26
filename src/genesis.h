@@ -1,5 +1,6 @@
-// genesis.h -- the core of the Genesis language.
-// (c) 2026 by Carmine-Emanuele Cella
+// genesis.h
+// (c) by Carmine-Emanuele Cella
+// 
 
 #ifndef GENESIS_H
 #define GENESIS_H
@@ -54,6 +55,7 @@ inline const std::string ANON = "fn";       // the name shown for a function cal
 inline thread_local bool (*hook)() = nullptr;  // the host's callback: called on the interpreter's thread every 1024 evaluations, where it
 inline thread_local unsigned ticks = 0;        // may read fun and depth; if it returns true the computation stops with "interrupted"
 struct Stop : std::runtime_error { using std::runtime_error::runtime_error; };  // that stop: try does not catch it
+struct Return : Stop { Val v; Return(Val x) : Stop("return outside a function"), v(std::move(x)) {} };  // a return on its way to its function
 
 [[noreturn]] inline void fail(const std::string& m) {  // prefixes "function > primitive: "
     std::string w = fun ? *fun : "";
@@ -189,12 +191,12 @@ inline Val read(std::istream& in, const std::string& t, bool toplevel = true) { 
 
 // ------------------------------------------------------------------ 4. eval
 struct Form { std::string_view name; const char* sig; };          // a special form and its arguments, written as for a primitive
-enum { QUOTE, FN, IF, PROGN, WHILE, SET, DEFUN, AND, OR, TRY, CALL };  // the order of the table
+enum { QUOTE, FN, IF, PROGN, WHILE, SET, DEFUN, AND, OR, TRY, RETURN, CALL };  // the order of the table
 inline const Form forms[] = {  // a body is one form: a block {a b ...} holds several
     {"quote", "x"}, {"fn", "params body"}, {"if", "test then else?"},  /// The argument itself, not evaluated. `'x` is short for `(quote x)`. | A function without a name; `body` is one form. | `then` if `test` is true, otherwise `else` (or `nil`).
     {"progn", "..."}, {"while", "test body"}, {"set", "name value"},   /// Runs the forms in order; the value of the last. The block `{a b}` is short for `(progn a b)`. | Repeats `body` while `test` is true; `nil`. | Gives `name` the value; creates it if new.
     {"defun", "name params body"}, {"and", "..."}, {"or", "..."},      /// Defines a global function; `body` is one form. Top level only. | The first false value, or the last value. | The first true value, or the last value.
-    {"try", "form name handler"}};                                     /// The value of `form`; if it fails, the error message goes in the variable `name` and the value is that of `handler`.
+    {"try", "form name handler"}, {"return", "value"}};                /// The value of `form`; if it fails, the error message goes in the variable `name` and the value is that of `handler`. | Leaves the function at once, with `value` as its result. At the top level of a file it ends the file.
 inline void arity(const char* name, const char* sig, size_t n) {  // n arguments given: the usage, if the signature does not allow that
     size_t lo = 0, opt = 0; bool any = false;                     // counted at the last character of each word of the signature
     for (const char* p = sig; *p; p++) if (*p != ' ' && (p[1] == ' ' || !p[1])) { if (*p == '.') any = true; else if (*p == '?') opt++; else lo++; }
@@ -223,7 +225,7 @@ inline Val eval(Val x, Frame* env) {
     Guard guard;
     Frame* g = &globals(*env);  // the functions
     Frame local;                // becomes the frame after a tail call
-    for (;;) {                  // each "continue" is a tail call: the loop replaces C++ recursion
+    for (;;) try {              // each "continue" is a tail call: the loop replaces C++ recursion
         if (auto s = std::get_if<Sym>(&x.v)) {  // a local variable, else a global function
             auto it = env->m.find(s->n);
             if (it != env->m.end()) return it->second;
@@ -282,6 +284,10 @@ inline Val eval(Val x, Frame* env) {
             x = l[3];
             continue;
         }
+        case RETURN:  // as the last thing a function does it is a tail call; from deeper it is thrown up to the function
+            if (env != &local) throw Return(eval(l[1], env));
+            x = l[1];
+            continue;
         }
 
         Val f = eval(l[0], env);  // an ordinary call: the head is an expression like any other
@@ -294,7 +300,7 @@ inline Val eval(Val x, Frame* env) {
         local = bind(f, args, g);  // tail call: replace the frame and loop on the body
         env = &local;
         x = lst(f)[2];
-    }
+    } catch (Return& r) { if (env != &local) throw; return r.v; }  // caught by the eval that entered the function
 }
 inline Val call(const Val& f, List& args, Frame& e) {  // f applied to evaluated arguments: used by apply, map and build
     if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args, e);
@@ -302,7 +308,8 @@ inline Val call(const Val& f, List& args, Frame& e) {  // f applied to evaluated
     const char* saved = prim;
     fun = &ANON; prim = nullptr;
     Frame fr = bind(f, args, &globals(e));
-    Val r = eval(lst(f)[2], &fr);
+    Val r;
+    try { r = eval(lst(f)[2], &fr); } catch (Return& t) { r = t.v; }
     prim = saved;
     return r;
 }
@@ -486,6 +493,7 @@ inline Val load(const std::string& name, Frame& env) {  // read and evaluate eve
     std::streamoff at = 0;  // where the current form starts, for the line number of an error
     try {
         for (std::string t; !(t = scan(in)).empty();) { at = in.tellg(); prim = nullptr; v = eval(read(in, t), &env); }
+    } catch (Return& r) { return r.v;  // a return at the top level of the file ends the file
     } catch (Stop&) { throw;       // a stop from the host goes up as it is
     } catch (std::exception& e) {  // the reader keeps no line count: count the newlines before the form
         in.clear(); in.seekg(0);
@@ -504,6 +512,7 @@ inline void repl(Frame& env) {  // print (eval (read))
             if (t.empty()) break;
             print(eval(read(std::cin, t), &env), std::cout);
             std::cout << '\n';
+        } catch (Return& r) { print(r.v, std::cout); std::cout << '\n';  // a return at the prompt shows its value
         } catch (std::exception& e) {
             std::cerr << "error: " << e.what() << '\n';
             prim = nullptr; fun = nullptr;

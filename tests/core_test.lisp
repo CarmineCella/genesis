@@ -262,6 +262,42 @@
   (list "error: missing file"     (try (read-file "no-such-file.tmp") m m) "read-file: cannot open no-such-file.tmp")
 )))
 
+; ------------------------------------------------------------------- return
+(defun sign (x) {
+    (if (< x 0) (return 'negative))
+    'positive
+})
+(defun find-index (x l) {
+    (set i 0)
+    (while (< i (length l)) {
+        (if (equal (elt l i) x) (return i))
+        (set i (+ i 1))
+    })
+    nil
+})
+(defun return-in-try () (try (return 5) msg 'caught))
+(defun return-in-argument () (+ 1 (return 7)))
+(defun inner-returns () (return 1))
+(defun outer-goes-on () {
+    (inner-returns)
+    'went-on
+})
+(defun count-return (i n) (if (< i n) (count-return (+ i 1) n) (return i)))
+(write-file "genesis-test.tmp" '(set before-return 1) '(return 'ended-early) '(set after-return 1))
+(set returned (load "genesis-test.tmp"))
+(set tests (cat tests (list
+  (list "return at the end"       ((fn (x) (return (* x 2))) 4)   8)
+  (list "return early"            (list (sign -1) (sign 1))       '(negative positive))
+  (list "return from a loop"      (list (find-index 3 [5 3 9]) (find-index 7 [5 3 9])) '(1 nil))
+  (list "return is not caught by try" (return-in-try)             5)
+  (list "return from an argument" (return-in-argument)            7)
+  (list "return leaves one function only" (outer-goes-on)         'went-on)
+  (list "return in a mapped fn"   (map (fn (x) { (if (< x 0) (return 0)) x }) [-1 2 -3]) '(0 2 0))
+  (list "return as a tail call"   (count-return 0 100000)         100000)
+  (list "return ends a loaded file" (list returned before-return (try after-return msg 'not-set)) '(ended-early 1 not-set))
+  (list "error: return needs a value" (try (return) m m)          "expected (return value)")
+)))
+
 ; ------------------------------------------------------------------- runner
 (set failed 0)
 (set i 0)

@@ -33,13 +33,12 @@
 })
 
 (defun assoc (key l) {                           ;;; The first list in `l` whose first item equals `key`, or `nil`.
-    (set r nil)
     (set i 0)
-    (while (and (not r) (< i (length l))) {
-        (if (and (listp (elt l i)) (equal (first (elt l i)) key)) (set r (elt l i)))
+    (while (< i (length l)) {
+        (if (and (listp (elt l i)) (equal (first (elt l i)) key)) (return (elt l i)))
         (set i (+ i 1))
     })
-    r
+    nil
 })
 
 (defun merge-sorted (a b f) {                    ;;; Two sorted lists merged into one; used by `sort`.

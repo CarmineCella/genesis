@@ -12,6 +12,17 @@ It is meant for numeric work, such as sound and signal processing, where most of
 
 These choices keep the interpreter small and safe. With no closures and no mutation, plain reference counting frees everything. Deep recursion, deeply nested data and malformed input are meant to end in an error message, not a crash.
 
+## Where it comes from
+
+Genesis is a hybrid: a Lisp, but not a dialect of Scheme or of Common Lisp.
+
+- **From Scheme, the mechanics.** One namespace, a call whose first position is evaluated like any other expression (no `funcall`, no `#'`), and tail calls that use no stack.
+- **From Common Lisp, the vocabulary.** `defun`, `progn`, `elt`, `subseq`, `expt`, `princ`, and `nil` as the empty list.
+- **From APL and its descendants, the data.** Every number is an array, and arithmetic works element by element.
+- **From C, the layout.** Named functions are all global, and a body of several forms is a block in braces.
+
+It is a Lisp because code and data share one notation, but a dialect of neither: it has no closures, no pairs (`cons`, `car`, `cdr`) and no mutation, and 0 is false.
+
 ## A taste
 
 Lines starting with `>` are typed at the interactive prompt; the line after is the answer.

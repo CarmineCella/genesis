@@ -536,6 +536,30 @@ nil
 10
 \end{repl}
 
+\subsection*{Leaving a function early}
+
+\code{return} leaves the function at once, with its argument as the result. It works from
+anywhere in the function, also from inside a loop, which makes a search simple to write:
+
+\begin{repl}
+> (defun index-of (x l) {
+      (set i 0)
+      (while (< i (length l)) {
+          (if (equal (elt l i) x) (return i))
+          (set i (+ i 1))
+      })
+      nil
+  })
+index-of
+> (index-of 'c '(a b c d))
+2
+> (index-of 'z '(a b c d))
+nil
+\end{repl}
+
+A \code{return} leaves only the function it is written in. At the top level of a file, outside
+any function, it ends the file.
+
 \subsection*{Recursion}
 
 A function may call itself. When that call is the last thing the function does (a tail call),
@@ -827,7 +851,7 @@ inside
 > (inside 1 2)
 (a b c)
 > (length (elt (env) 1))
-71
+72
 \end{repl}
 
 When something goes wrong Genesis stops the current expression and says what happened, on the
@@ -989,6 +1013,32 @@ values as separate arguments. Reading it back gives an equal table.
 
 % ---------------------------------------------------------------------------
 \section{If you come from Scheme or Common Lisp}
+
+Genesis is a hybrid. It is a Lisp, since code and data share one notation, but it is not a
+dialect of Scheme or of Common Lisp: it takes something from each, and as much from two languages
+outside the family.
+
+\begin{itemize}
+\item \textbf{From Scheme, the mechanics.} There is one namespace: a function is a value that a
+  name holds, and the first position of a call is evaluated like any other expression, so there
+  is no \code{funcall} and no \code{\#\q}. Tail calls use no stack. The core is small, and the
+  standard library is written in Genesis.
+\item \textbf{From Common Lisp, the vocabulary.} \code{defun}, \code{progn}, \code{elt},
+  \code{subseq}, \code{expt}, \code{princ}, \code{assoc} and \code{sort}, the \code{-p} ending of
+  \code{numberp} and \code{listp}, and \code{nil} as the empty list. (\code{while} is from Emacs
+  Lisp.)
+\item \textbf{From APL and its descendants, the data.} Every number is an array, and arithmetic
+  works element by element, a single number being combined with every element of an array.
+\item \textbf{From C, the layout.} Functions with a name are all global and are defined only at
+  the top level of a file. A body of several forms is a block between braces, \code{\{a b\}}, and
+  code is laid out as in C.
+\end{itemize}
+
+Some of it belongs to neither Lisp. A function made with \code{fn} captures nothing, and no
+function sees the variables outside it. Lists are immutable vectors, not chains of pairs, and
+nothing can be changed in place. False is \code{nil}, an empty array, or an array containing a
+zero. The table below lists what a Scheme or Common Lisp programmer might expect, and what
+Genesis does instead.
 
 \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.38\textwidth}X@{}}
 \toprule
