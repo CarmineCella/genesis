@@ -60,9 +60,38 @@ test: genesis
 	./genesis -x src/system.gen tests/system_test.gen -- one "two words"
 	./genesis src/dsp.gen tests/dsp_test.gen
 
+# The archive of a release, in dist: the program, the libraries, the manual, the examples and their sounds. Under
+# macOS the program is built for both processors, which compiles it twice, and signed with the Developer ID found in
+# the keychain; SIGN_ID=- signs it for this machine only. Neither is part of an ordinary build
+OS := $(shell uname -s)
+MACOS_MIN ?= 13.3
+SIGN_ID ?= Developer ID Application
+ifeq ($(OS),Darwin)
+PLATFORM = macos-universal
+DISTFLAGS = -arch arm64 -arch x86_64 -mmacosx-version-min=$(MACOS_MIN)
+else
+PLATFORM = linux-$(shell uname -m)
+endif
+DIST = genesis-$(VERSION)-$(PLATFORM)
+
+dist: test
+	rm -rf dist/$(DIST) dist/$(DIST).tar.gz
+	mkdir -p dist/$(DIST)
+	$(CXX) $(CXXFLAGS) $(DISTFLAGS) src/genesis.cpp -o dist/$(DIST)/genesis
+ifeq ($(OS),Darwin)
+	codesign --force --options runtime --timestamp --sign "$(SIGN_ID)" dist/$(DIST)/genesis
+	codesign --verify --strict dist/$(DIST)/genesis
+endif
+	cp $(LIBS) $(MANUAL) LICENSE dist/$(DIST)
+	cp -R examples samples dist/$(DIST)
+	COPYFILE_DISABLE=1 tar -czf dist/$(DIST).tar.gz --exclude '*.tmp' --exclude '*-example.wav' -C dist $(DIST)
+	$(OWN) dist
+	@echo "dist/$(DIST).tar.gz"
+
 # The manual itself stays: it is kept in the repository. To rebuild it: make -B docs
 clean:
+	rm -rf dist
 	rm -f genesis docs/reference.tex docs/reference.tex.tmp
 	rm -f $(addprefix docs/Genesis_manual.,aux log out toc)
 
-.PHONY: all clean install uninstall docs test
+.PHONY: all clean install uninstall docs test dist

@@ -13,3 +13,4 @@ docs/*.gz
 *-example.wav
 tutorial.tmp
 docs/*.fls
+dist/
