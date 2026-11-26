@@ -1,1 +1,3 @@
 genesis
+tests/*.tmp
+tests/*.tmp2
