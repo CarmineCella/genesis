@@ -51,7 +51,8 @@ inline void check(const std::error_code& ec, const char* what, const std::string
 }
 // all the bytes of an open file. Not sized first: a device has no size, and may have no end
 inline std::string contents(std::ifstream& in, const std::string& name) {
-    if (!in || (in.peek(), in.bad())) fail("cannot open " + name);  // a folder opens: no reading
+    // a folder opens: reading it fails under Linux, and looks like an empty file under macOS
+    if (!in || (in.peek(), in.bad()) || fs::is_directory(name)) fail("cannot open " + name);
     in.clear();
     std::string s;
     std::vector<char> block(1 << 16);
@@ -164,7 +165,7 @@ inline std::ifstream source(const std::string& name, std::string& path) {
     if (getenv("HOME")) places.push_back(fs::path(getenv("HOME")) / ".genesis" / name);
     for (auto& place : places) {
         std::ifstream in(place);
-        if (!in || (in.peek(), in.bad())) continue;  // a folder opens, but cannot be read
+        if (!in || (in.peek(), in.bad()) || fs::is_directory(place)) continue;  // a folder opens, but cannot be read
         in.clear();
         std::error_code ec;
         fs::path whole = fs::canonical(place, ec);  // one spelling, however the file was reached

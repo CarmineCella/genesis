@@ -353,8 +353,9 @@ inline Val read(std::istream& in, const std::string& t, bool data) {
     if (t.find_first_not_of("0123456789+-.eE") == t.npos) {
         std::istringstream s(t);
         s.imbue(std::locale::classic());
-        double d;
-        if (s >> d && s.peek() == EOF) return num(d);
+        double d = 0;
+        // libc++ fails a subnormal number, but stores it all the same; nothing else that fails leaves one
+        if ((s >> d && s.peek() == EOF) || std::fpclassify(d) == FP_SUBNORMAL) return num(d);
     }
     return t == "nil" ? Val{} : Val{Sym{t}};
 }
@@ -401,16 +402,16 @@ inline Frame& globals(Frame& e) {
     return e.up ? *e.up : e;
 }
 // f is (fn (params) body); g is the global frame
-inline Frame bind(const Val& f, List& args, Frame* g) {
+inline void bind(const Val& f, List& args, Frame* g, Frame& fr) {
     if (!is<Ptr>(f) || lst(f).size() != 3 || !is<Sym>(lst(f)[0]) || sym(lst(f)[0]) != "fn")
         fail("not a function: " + show(f));
     const List& ps = lst(lst(f)[1]);
     if (ps.size() != args.size()) fail("wrong number of arguments, expected " + show(lst(f)[1]));
-    Frame fr;
+    fr.m.clear();
     fr.up = g;
+    fr.own.reset();
     for (size_t i = 0; i < ps.size(); i++) fr.m[sym(ps[i])] = args[i];
     if (fr.m.size() != ps.size()) fail("duplicate parameter in " + show(lst(f)[1]));
-    return fr;
 }
 // a primitive call: arity checked here, named for errors
 inline Val run(const Prim& p, List& args, Frame& e) {
@@ -534,7 +535,7 @@ inline Val eval(Val x, Frame* env, bool stmt = false) {  // stmt: the caller loo
             auto name = g->m.end();  // the function's name, for errors; a local name is not one
             if (is<Sym>(l[0]) && !env->m.count(sym(l[0]))) name = g->m.find(sym(l[0]));
             fun = name == g->m.end() ? &ANON : &name->first;
-            local = bind(f, args, g);  // tail call: replace the frame and loop on the body
+            genesis::bind(f, args, g, local);  // not std::bind, which the vector argument brings in. Tail call: replace the frame and loop on the body
             env = &local;
             x = lst(f)[2];
         } catch (Return& r) {  // caught by the eval that entered the function
@@ -548,7 +549,8 @@ inline Val call(const Val& f, List& args, Frame& e) {
     if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args, e);
     Guard guard;
     fun = &ANON; prim = nullptr;
-    Frame fr = bind(f, args, &globals(e));
+    Frame fr;
+    genesis::bind(f, args, &globals(e), fr);
     try {
         Val v = eval(lst(f)[2], &fr, true);
         returning = false;  // a return in the body ends here
