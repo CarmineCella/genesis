@@ -1,0 +1,60 @@
+# music_theory.gen -- pitches, intervals, scales, pitch-class sets and durations as arithmetic.
+# After the Musil example music_theory.mu.      Run: genesis examples/music_theory.gen
+try (load "stdlib.gen") e (load "src/stdlib.gen")     # the libraries as installed, or from the repository
+try (load "system.gen") e (load "src/system.gen")
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+def round (x) (floor (+ x 0.5))
+def log2 (x) (/ (log x) (log 2))
+def sorted (v) (list->array (sort (array->list v) <))               # an array in rising order
+
+# --- equal temperament: MIDI note 69 is A4, 440 Hz ---
+def midi-to-hz (n) (* 440 (pow 2 (/ (- n 69) 12)))
+def hz-to-midi (f) (+ 69 (* 12 (log2 (/ f 440))))
+def semitones-between (f1 f2) (round (- (hz-to-midi f2) (hz-to-midi f1)))
+
+print "-- Equal temperament --\n"
+print "A4  (midi 69)  = " (fixed (midi-to-hz 69) 3) " Hz\n"
+print "A5  (midi 81)  = " (fixed (midi-to-hz 81) 3) " Hz\n"
+print "C4  (midi 60)  = " (fixed (midi-to-hz 60) 3) " Hz\n"
+print "C#4 (midi 61)  = " (fixed (midi-to-hz 61) 3) " Hz\n"
+# the function works element by element, so a whole scale is converted at once
+print "C major from C4: " (fixed (midi-to-hz (+ 60 [0 2 4 5 7 9 11])) 2) "\n"
+print "from 220 to 330 Hz: " (semitones-between 220 330) " semitones\n"
+
+# --- the ratios of the intervals ---
+def et-ratio (semitones) (pow 2 (/ semitones 12))
+print "\n-- Just and equal-tempered ratios --\n"
+print "fifth  just = " (fixed (/ 3 2) 6) "  ET = " (fixed (et-ratio 7) 6) "\n"
+print "fourth just = " (fixed (/ 4 3) 6) "  ET = " (fixed (et-ratio 5) 6) "\n"
+print "M3     just = " (fixed (/ 5 4) 6) "  ET = " (fixed (et-ratio 4) 6) "\n"
+print "m3     just = " (fixed (/ 6 5) 6) "  ET = " (fixed (et-ratio 3) 6) "\n"
+
+# --- scales: arrays of semitones above the root ---
+set scales (list (list "major" [0 2 4 5 7 9 11]) (list "nat. minor" [0 2 3 5 7 8 10]) (list "dorian" [0 2 3 5 7 9 10]) (list "pentatonic" [0 2 4 7 9]) (list "whole tone" [0 2 4 6 8 10]))
+print "\n-- Scales from C4 (midi 60) --\n"
+map (fn (s root) (print (at s 0) " (root " root "): " (+ root (at s 1)) "\n")) scales 60
+
+# --- pitch-class sets: a pitch class is a number from 0 to 11 (C is 0) ---
+def pc-invert (h) (sorted (mod (- 12 h) 12))
+def pc-transpose (h t) (sorted (mod (+ h t) 12))
+print "\n-- A hexachord (6-1 on F#) --\n"
+set hexachord [6 7 8 9 10 11]                          # F# G G# A A# B
+print "original           : " hexachord "\n"
+print "inverted           : " (pc-invert hexachord) "\n"
+print "transposed by 5    : " (pc-transpose hexachord 5) "\n"
+print "that, inverted     : " (pc-invert (pc-transpose hexachord 5)) "\n"
+
+# --- rhythm ---
+def duration-ms (bpm parts) (/ 60000 (* bpm parts))
+print "\n-- Durations at 120 beats a minute --\n"
+print "quarter, eighth, triplet, sixteenth, 32nd (ms): " (fixed (duration-ms 120 [1 2 3 4 8]) 1) "\n"
+
+# --- a table of frequencies, written to a file ---
+set outfile "/tmp/genesis_freqs.txt"
+set names (split "C,C#,D,D#,E,F,F#,G,G#,A,A#,B" ",")
+def row (midi names) (str midi "\t" (fixed (midi-to-hz midi) 2) "\t" (at names (mod midi 12)) (- (floor (/ midi 12)) 1))
+write-text outfile (str "MIDI\tHz\tNote\n" (join (map row (range 57 70) names) "\n") "\n")
+print "\n-- A table of frequencies, written to " outfile " and read back --\n"
+print (read-text outfile)
+remove outfile

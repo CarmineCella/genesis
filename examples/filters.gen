@@ -1,0 +1,44 @@
+# filters.gen -- filters on a recorded sound, each judged by what it does to the spectral centroid.
+# After the Musil example filters.mu.
+# Run from the repository root:  genesis examples/filters.gen [-- sound.wav]
+try (load "dsp.gen") e (load "src/dsp.gen")           # the library as installed, or from the repository
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/cage.wav"))
+set rate (at w 0)
+set x (at w 1)                                        # the first channel
+set n (length x)                                      # the centroid is taken on the whole sound
+def centroid-of (sig n rate) (fixed (centroid (slice sig 0 n) rate) 0)
+
+print (length x) " samples at " rate " Hz\n"
+print "original            centroid: " (centroid-of x n rate) " Hz\n"
+
+set lp (lowpass x 300 rate)
+print "lowpass 300         centroid: " (centroid-of lp n rate) " Hz\n"
+write-wav "/tmp/genesis_lp.wav" rate lp
+
+set hp (highpass x 1500 rate)
+print "highpass 1500       centroid: " (centroid-of hp n rate) " Hz\n"
+write-wav "/tmp/genesis_hp.wav" rate hp
+
+set bp (lowpass (highpass x 800 rate) 1200 rate)
+print "band 800-1200       centroid: " (centroid-of bp n rate) " Hz (highpass, then lowpass)\n"
+write-wav "/tmp/genesis_bp.wav" rate bp
+print "bandpass 1000, q 4  centroid: " (centroid-of (bandpass x 1000 4 rate) n rate) " Hz\n"
+
+# the state-variable filter: several responses of one filter, and a cutoff that can move in time
+# (the frequency as an array as long as the sound)
+print "svf low 500         centroid: " (centroid-of (svf x 500 2 rate 'low) n rate) " Hz\n"
+print "svf band 1000       centroid: " (centroid-of (svf x 1000 5 rate 'band) n rate) " Hz\n"
+set sweep (svf x (+ 200 (* 3000 (/ (range (length x)) (length x)))) 6 rate 'band)
+write-wav "/tmp/genesis_svf_sweep.wav" rate (normalize sweep 0.9)
+print "svf band, sweeping from 200 to 3200 Hz -> /tmp/genesis_svf_sweep.wav\n"
+
+# the coefficients themselves, and the response of a filter to an impulse
+set coeffs (biquad 'lowpass 300 0.707 rate)
+print "lowpass  b: " (fixed (at coeffs 0) 5) "  a: " (fixed (at coeffs 1) 5) "\n"
+set impulse (cat 1 (zeros 63))
+print "impulse response, first 8: " (fixed (slice (filter (at coeffs 0) (at coeffs 1) impulse) 0 8) 4) "\n"
+print "wrote /tmp/genesis_lp.wav, genesis_hp.wav, genesis_bp.wav\n"

@@ -1,0 +1,66 @@
+# arrays.gen -- arrays and lists.
+# An array holds numbers and computes element by element; a list holds anything.
+# After the Musil example arrays.mu.      Run: genesis examples/arrays.gen
+try (load "stdlib.gen") e (load "src/stdlib.gen")     # the library as installed, or from the repository
+try (load "system.gen") e (load "src/system.gen")     # for join
+
+# --- arrays ---
+set a [10 20 30 40 50]
+print "a          = " a "\n"
+print "a[0]       = " (at a 0) "\n"
+print "a[4]       = " (at a 4) "\n"
+print "a[-1]      = " (at a -1) "\n"                  # a negative index counts from the end
+print "length     = " (length a) "\n"
+
+# --- values never change ---
+# There is no assignment to an element: a new array is made, and the old one stays as it was.
+set b (cat (slice a 0 2) 99 (slice a 3))
+print "b, a with a[2]=99: " b "\n"
+print "a is unchanged:    " a "\n"
+
+# --- lists: adding and taking away make new lists too ---
+set s (list "x" "y" "z")
+print "a list:        " s "\n"
+print "its last:      " (at s -1) "  the rest: " (slice s 0 -1) "\n"
+print "with more:     " (cat '(1 2 3) '(4 5 6)) "\n"
+print "with a first:  " (prepend 0 '(1 2 3)) "\n"
+
+# --- slice / cat ---
+set v (range 10)
+print "slice v 2 6 = " (slice v 2 6) "\n"             # from index 2 up to, not including, 6
+print "first 3 + last 3 = " (cat (slice v 0 3) (slice v 7)) "\n"
+print "every other one  = " (slice v 0 10 2) "\n"
+
+# --- range ---
+print "range 5      = " (range 5) "\n"
+print "range 0 10 2 = " (range 0 10 2) "\n"
+print "range 5 0 -1 = " (range 5 0 -1) "\n"
+
+# --- join / split ---
+set words (list "hello" "genesis" "world")
+set sentence (join words " ")
+print "join: " sentence "\n"
+set parts (split sentence " ")
+print "split back: " parts "\n"
+print "parts[1] = " (at parts 1) "\n"
+
+# --- nested lists ---
+set matrix (list [1 2 3] [4 5 6] [7 8 9])
+print "matrix[1][2] = " (at (at matrix 1) 2) "\n"
+print "its columns added: " (apply + matrix) "\n"
+
+# --- choosing elements: where gives the places, pick takes them ---
+print "sum 1..5 = " (sum (range 1 6)) "\n"
+set n [3 7 2 9 1 5]
+print "those above 4: " (pick n (where (> n 4))) "\n"
+print "the first above 8: " (at (pick n (where (> n 8))) 0) "\n"
+def vowel? (ch) (sum (list->array (map equal (list "a" "e" "i" "o" "u") ch)))
+print "vowels in 'hello world' = " (sum (list->array (map vowel? "hello world"))) "\n"
+
+# --- kinds ---
+print "five zeros   = " (* 0 (range 5)) "\n"
+print "four ones    = " (+ 1 (* 0 (range 4))) "\n"
+print "type of nil  = " (type nil) "\n"
+print "type of 42   = " (type 42) "\n"
+print "type of [1 2] = " (type [1 2]) "\n"
+print "type of \"hi\" = " (type "hi") "\n"

@@ -1,0 +1,55 @@
+# strings.gen -- strings: length, slices, searching, splitting, joining, numbers.
+# After the Musil example strings.mu.      Run: genesis examples/strings.gen
+try (load "system.gen") e (load "src/system.gen")     # for join: the library as installed, or from the repository
+
+# the place of the first sub in s, or -1: a search is a loop that returns early
+def find (s sub) {
+    set i 0
+    while (<= (+ i (length sub)) (length s)) {
+        if (equal (slice s i (+ i (length sub))) sub) (return i)
+        set i (+ i 1)
+    }
+    return -1
+}
+def repeat (s n) (if (< n 1) "" (apply cat (map (fn (i s) s) (range n) s)))
+
+set s "hello, genesis!"
+
+print "original   : " s "\n"
+print "length     : " (length s) "\n"
+print "slice 0 5  : " (slice s 0 5) "\n"
+print "slice 7 14 : " (slice s 7 14) "\n"
+print "last       : " (at s -1) "\n"
+print "find ','   : " (find s ",") "\n"
+print "find 'x'   : " (find s "x") "\n"
+print "split      : " (split s ", ") "\n"
+print "join       : " (join (list "a" "b" "c") "-") "\n"
+print "str        : " (str s " has " (length s) " letters") "\n"
+
+# strings and numbers
+set n 3.14
+print "str of 3.14 : " (str n) "\n"
+print "parse \"42\"  : " (parse "42") "\n"
+print "arithmetic on parsed numbers: " (+ (parse "10") (parse "32")) "\n"
+print "numbers \"1 2.5 -3\" : " (numbers "1 2.5 -3") "\n"
+
+# building a string in a loop
+set result ""
+set i 0
+while (< i 5) {
+    set result (str result i " ")
+    set i (+ i 1)
+}
+print "built: " result "\n"
+
+# find and slice together: what comes before a separator
+def extract (text sep) {
+    set pos (find text sep)
+    if (< pos 0) (return text)
+    return (slice text 0 pos)
+}
+print "extract('John Doe', ' ') = " (extract "John Doe" " ") "\n"
+print "extract('no-sep', ':')   = " (extract "no-sep" ":") "\n"
+
+print (repeat "ha" 4) "\n"
+print (repeat "-" 20) "\n"

@@ -119,6 +119,7 @@ set tests (cat tests (list
   (list "parse of repr"           (parse (repr '(1 (2 "x" [3 0.1]))))     '(1 (2 "x" [3 0.1])))
   (list "parse is not evaluated"  (parse "{ f 1 }")                       '(do (f 1)))
   (list "lines"                   (lines "a\r\n\nb c\n")                  '("a" "b c"))
+  (list "lines: a line that ends in r keeps it" (lines "four\nbar\r\nr\n") '("four" "bar" "r"))
   (list "lines of nothing"        (lines "")                              nil)
   (list "error: split, no separator" (try (split "abc" "") m m)           "split: the separator is empty")
   (list "error: split a number"   (try (split 1) m m)                     "split: expected a string, got 1")

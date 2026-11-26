@@ -1,0 +1,41 @@
+# stft.gen -- the short-time Fourier transform: analysis, resynthesis, a crude stretch, resampling.
+# After the Musil example stft.mu.
+# Run from the repository root:  genesis examples/stft.gen [-- sound.wav]
+try (load "dsp.gen") e (load "src/dsp.gen")           # the library as installed, or from the repository
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/Vox.wav"))
+set rate (at w 0)
+set x (slice (at w 1) 0 (* 5 rate))
+set n 4096
+set hop (/ n 8)
+print (length x) " samples at " rate " Hz\n"
+
+set s (stft x n hop)
+print "stft: " (length s) " frames of " n " samples, hop " hop ", " (length (at (at s 0) 0)) " bins each\n"
+
+# istft gives the sound back
+set y (istft s hop)
+set err (max (abs (- (slice y 0 (length x)) x)))
+print "error of the resynthesis: " err " (zero up to rounding)\n"
+write-wav "/tmp/genesis_stft_resynth.wav" rate (slice y 0 (length x))
+
+# a stretch in time: the same frames laid at twice the hop. The phases are not corrected, so this
+# is the crude version: the phase vocoder (pvoc) is the one that adjusts them
+set stretched (istft s (* hop 2))
+print "stretched x2: " (length stretched) " samples = " (fixed (/ (length stretched) rate) 2) " s\n"
+write-wav "/tmp/genesis_stft_stretch.wav" rate (normalize stretched 0.9)
+
+# the spectrum of one frame: its strongest bin
+set m (at (mag s) 100)
+set k (at (where (= m (max m))) 0)
+print "frame 100: the strongest bin is " k ", at " (fixed (/ (* k rate) n) 1) " Hz\n"
+
+# resampling
+set up (resample x rate (* 2 rate))
+print "resampled x2: " (length up) " samples; played at " (* 2 rate) " Hz it has the same pitch\n"
+write-wav "/tmp/genesis_resampled.wav" (* 2 rate) up
+set down (resample x rate 4000)
+print "resampled to 4 kHz: " (length down) " samples\n"

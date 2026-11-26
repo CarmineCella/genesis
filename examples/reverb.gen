@@ -1,0 +1,56 @@
+# reverb.gen -- two reverberations: convolution with the recorded response of a concert hall,
+# and Schroeder's network of combs and allpasses.
+# After the Musil example reverb.mu.
+# Run from the repository root:  genesis examples/reverb.gen [-- sound.wav response.wav]
+try (load "dsp.gen") e (load "src/dsp.gen")           # the library as installed, or from the repository
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/anechoic1.wav"))
+set rate (at w 0)
+set x (at w 1)
+print "input: " (length x) " samples at " rate " Hz\n"
+
+# --- convolution: the sound through every channel of the response of a hall ---
+# (converb x responses dry wet): one channel for each response, the dry sound plus the hall's tail
+def converb (x responses dry wet) {
+    set tails (map (fn (h x) (conv x h)) responses x)
+    set level (/ (peak x) (peak tails))                          # the hall as loud as the sound
+    set straight (cat x (zeros (- (length (at tails 0)) (length x))))
+    map (fn (tail straight dry wet) (+ (* dry straight) (* wet tail))) tails straight dry (* wet level)
+}
+set ir (read-wav (if (> (length given) 1) (at given 1) "samples/hall_concertgebouw.wav"))
+set responses (map resample (slice ir 1) (at ir 0) rate)        # the response at the rate of the sound
+set hall (converb x responses 0.7 0.3)
+print "in the hall: " (length hall) " channels of " (length (at hall 0)) " samples (the input plus the tail)\n"
+write-wav "/tmp/genesis_conv_reverb.wav" rate (normalize hall 0.9)
+print "wrote /tmp/genesis_conv_reverb.wav\n"
+
+# --- Schroeder: four combs side by side, then two allpasses; rt60 is the time to fall by 60 dB ---
+def schroeder (x rate rt60) {
+    set in (cat x (zeros (floor (* rt60 rate))))                 # room for the tail
+    set delays (floor (* rate [0.0297 0.0371 0.0411 0.0437]))
+    set feedback (pow 10 (/ (* -3 delays) (* rt60 rate)))        # each comb falls 60 dB in rt60
+    set wet (* 0 in)
+    set i 0
+    while (< i (length delays)) {
+        set wet (+ wet (comb in (at delays i) (at feedback i) 0.2))
+        set i (+ i 1)
+    }
+    allpass (allpass (* 0.25 wet) (floor (* 0.005 rate)) 0.7) (floor (* 0.0017 rate)) 0.7
+}
+set rt60 2.5
+set tail (schroeder x rate rt60)
+print "schroeder, rt60 " rt60 " s: " (length tail) " samples = " (fixed (/ (length tail) rate) 2) " s\n"
+print "level of the tail after the input ends, every half second:\n"
+set half (floor (* 0.5 rate))
+set k 0
+while (<= (+ (length x) (* (+ k 1) half)) (length tail)) {
+    set from (+ (length x) (* k half))
+    print "  " (fixed (* k 0.5) 1) " s: " (fixed (atodb (rms (slice tail from (+ from half)))) 1) " dB\n"
+    set k (+ k 1)
+}
+set straight (cat x (zeros (- (length tail) (length x))))
+write-wav "/tmp/genesis_schroeder.wav" rate (normalize (+ straight (* 0.5 tail)) 0.9)
+print "wrote /tmp/genesis_schroeder.wav\n"

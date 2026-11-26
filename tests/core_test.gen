@@ -198,6 +198,7 @@ set tests (cat tests (list
   (list "nan prints as nan"       (str (/ 0 0) " " (- (/ 0 0)))   "nan nan")
   (list "str shows a whole array" (length (str (range 300)))      1091)
   (list "number forms"            (list 1e3 .5 1. -2.5e-1 +4)     (list 1000 0.5 1 -0.25 4))
+  (list "string escapes"          (list (length "a\tb\r\n") (str (list "a\tb\r\n\"\\")) (equal "\r" "r")) (list 5 "(\"a\\tb\\r\\n\\\"\\\\\")" 0))
   (list "quoted def is data"      (at '(def a b) 0)               'def)
   (list "# inside a name"         (list 'C#4 (length '(F#3 Bb2)) (str 'a#)) (list 'C#4 2 "a#"))  # a comment still ends the line
   (list "# after a parenthesis"   (+ 1 (* 2 3))# no space needed here

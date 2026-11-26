@@ -1,0 +1,68 @@
+# procs.gen -- defining functions, calling them, recursion, functions as values.
+# After the Musil example procs.mu.      Run: genesis examples/procs.gen
+
+def square (n) (* n n)
+
+def cube (n) (* n (square n))
+
+def factorial (n) {
+    set result 1
+    while (> n 1) {
+        set result (* result n)
+        set n (- n 1)
+    }
+    return result
+}
+
+def fib (n) {                              # with a loop
+    set a 0
+    set b 1
+    while (> n 0) {
+        set t (+ a b)
+        set a b
+        set b t
+        set n (- n 1)
+    }
+    return a
+}
+
+# with recursion: the call is the last thing fib-go does, so it runs in constant space
+def fib-go (k a b) (if (= k 0) a (fib-go (- k 1) b (+ a b)))
+def fib-rec (n) (fib-go n 0 1)
+
+def gcd (a b) {                            # by repeated subtraction
+    while (/= a b) {
+        while (> a b) (set a (- a b))
+        while (> b a) (set b (- b a))
+    }
+    return a
+}
+
+def power (base e) {                       # pow is built in; this one is for the loop
+    set result 1
+    while (> e 0) {
+        set result (* result base)
+        set e (- e 1)
+    }
+    return result
+}
+
+print "square(7)      = " (square 7) "\n"
+print "cube(4)        = " (cube 4) "\n"
+print "factorial(12)  = " (factorial 12) "\n"
+print "fib(30)        = " (fib 30) "\n"
+print "fib-rec(30)    = " (fib-rec 30) "\n"
+print "gcd(48, 18)    = " (gcd 48 18) "\n"
+print "gcd(100, 75)   = " (gcd 100 75) "\n"
+print "power(2, 10)   = " (power 2 10) "\n"
+print "power(3, 5)    = " (power 3 5) "\n"
+
+# functions are values: they can be passed to other functions
+def times3 (x) (* x 3)
+print "map times3: " (map times3 (range 5)) "\n"
+
+# A function sees only its arguments, so a function cannot be made from two others and kept:
+# the two are passed, with the value, to the one that applies them.
+def both (f g x) (f (g x))
+print "square of the cube of 2: " (both square cube 2) "\n"
+print "the same on a list: " (map both (list square times3) cube 2) "\n"

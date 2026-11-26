@@ -1,0 +1,91 @@
+# while.gen -- while loops, leaving a loop early, and the array alternative.
+# After the Musil example while.mu.      Run: genesis examples/while.gen
+try (load "stdlib.gen") e (load "src/stdlib.gen")     # for mod: the library as installed, or from the repository
+
+def sum-range (lo hi) {
+    set s 0
+    set i lo
+    while (<= i hi) {
+        set s (+ s i)
+        set i (+ i 1)
+    }
+    return s
+}
+
+def count-div (n d) {                      # the multiples of d from 1 to n
+    set count 0
+    set i d
+    while (<= i n) {
+        set count (+ count 1)
+        set i (+ i d)
+    }
+    return count
+}
+
+print "sum 1..100   = " (sum-range 1 100) "\n"
+print "sum 1..1000  = " (sum-range 1 1000) "\n"
+print "the same, with an array: " (sum (range 1 1001)) "\n"
+print "multiples of 3 in [1,30] = " (count-div 30 3) "\n"
+print "multiples of 7 in [1,49] = " (count-div 49 7) "\n"
+
+print "--- 5x5 multiplication table ---\n"
+set row 1
+while (<= row 5) {
+    set col 1
+    set line ""
+    while (<= col 5) {
+        set line (str line (* row col) " ")
+        set col (+ col 1)
+    }
+    print line "\n"
+    set row (+ row 1)
+}
+
+# the same table with arrays: one line for each row, no inner loop
+print "--- with arrays ---\n"
+map (fn (r) (print (* r (range 1 6)) "\n")) (range 1 6)
+
+# --- leaving a loop early ---
+# There is no break. A loop that may stop early is a function, and return leaves it.
+
+def first-multiple (d from) {              # the first multiple of d that is not below from
+    set i from
+    while 1 {
+        if (= (mod i d) 0) (return i)
+        set i (+ i 1)
+    }
+}
+print "first multiple of 7 >= 50: " (first-multiple 7 50) "\n"
+
+# return leaves both loops at once
+def find-pair (target) {
+    set x 1
+    while (<= x target) {
+        set y x
+        while (<= y target) {
+            if (= (+ x y) target) (return (list x y))
+            set y (+ y 1)
+        }
+        set x (+ x 1)
+    }
+    return nil
+}
+print "pair summing to 10: " (find-pair 10) "\n"
+print "pair summing to 7:  " (find-pair 7) "\n"
+
+# the primes below 1000 by trial division: the inner loop is a function that returns early
+def prime? (n) {
+    set d 2
+    while (<= (* d d) n) {
+        if (= (mod n d) 0) (return 0)
+        set d (+ d 1)
+    }
+    return 1
+}
+set count 0
+set n 2
+while (< n 1000) {
+    set count (+ count (prime? n))
+    set n (+ n 1)
+}
+print "primes below 1000: " count "\n"

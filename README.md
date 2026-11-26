@@ -130,6 +130,9 @@ Besides the core, the program has two libraries. Each is a header of primitives 
 
 - **[examples/tutorial.gen](examples/tutorial.gen)** is a tour of the whole language as a runnable file, with the output of each line in a comment. Run it with `./genesis src/stdlib.gen examples/tutorial.gen`.
 - **[examples/system_examples.gen](examples/system_examples.gen)** and **[examples/dsp_examples.gen](examples/dsp_examples.gen)** do the same for the two libraries.
+- **Short programs on one subject each**, in [examples](examples), converted from the examples of Musil. Each loads the libraries it needs, so from the root of the repository `./genesis examples/filters.gen` is enough; a sound of your own goes after `--`, as in `./genesis examples/filters.gen -- my.wav`.
+  - The language: `hello`, `if`, `while`, `math`, `procs`, `arrays`, `strings`, `files`, `music_theory`.
+  - Sound: `filters`, `reverb`, `stft`, `phase_vocoder`, `cross_synth`, `additive`, `onsets`, `features`. They read the sounds in [samples](samples) and write their results in `/tmp`.
 - **The manual** explains the language step by step and ends with a reference of every form and function. Build it with `make docs`, which needs `python3` and `pdflatex` and writes `docs/Genesis_manual.pdf`. `make install` rebuilds it when both are present, and otherwise installs the manual that comes with the repository. The reference section is generated from the sources, so it always matches the interpreter.
 
 ## Editor support

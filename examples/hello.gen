@@ -1,0 +1,24 @@
+# hello.gen -- first steps: printing, variables, arithmetic and comparisons.
+# After the Musil example hello.mu.      Run: genesis examples/hello.gen
+
+print "Hello, Genesis!\n"
+
+set x 42
+set y 3.14
+set z (+ x y)
+print "x = " x "\n"
+print "y = " y "\n"
+print "x + y = " z "\n"
+print "x * y = " (* x y) "\n"
+print "x / 3 = " (/ x 3) "\n"
+print "(x + 6) * 2 = " (* (+ x 6) 2) "\n"
+
+# comparisons give 1 (true) or 0 (false)
+print "x > 10  -> " (> x 10) "\n"
+print "x < 10  -> " (< x 10) "\n"
+print "x = 42  -> " (= x 42) "\n"
+print "x /= 42 -> " (/= x 42) "\n"
+
+# set gives a variable a new value; the old value itself never changes
+set x (+ x 1)
+print "x after increment = " x "\n"

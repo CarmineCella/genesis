@@ -1,0 +1,47 @@
+# files.gen -- reading and writing files of text, of values and of tables.
+# After the Musil example files.mu.      Run: genesis examples/files.gen
+try (load "system.gen") e (load "src/system.gen")     # the library as installed, or from the repository
+
+set tmpfile "/tmp/genesis_test.txt"
+
+write-text tmpfile "line one\nline two\nline three\n"
+print "wrote to " tmpfile "\n"
+
+set content (read-text tmpfile)
+print "content length: " (length content) "\n"
+print "first line: " (at (lines content) 0) "\n"
+append-text tmpfile "line four\n"
+
+set content2 (read-text tmpfile)
+print "after append, length: " (length content2) "\n"
+print "lines: " (lines content2) "\n"
+print "size on disk: " (file-size tmpfile) " bytes\n"
+
+def log-entry (file msg) (append-text file (str msg "\n"))
+set logfile "/tmp/genesis_log.txt"
+write-text logfile ""
+log-entry logfile "session started"
+log-entry logfile "processing data"
+log-entry logfile "done"
+
+print "log:\n"
+print (read-text logfile)
+
+# a value, written and read back exactly
+set datafile "/tmp/genesis_value.dat"
+set value (list 'chord [60 64 67] "C major" (/ 1 3))
+write-file datafile value
+print "value back: " (read-file datafile) "  equal: " (equal (read-file datafile) value) "\n"
+
+# a table is a list of rows
+set table (list (list "name" "midi" "hz") (list "A4" 69 440) (list "C4" 60 261.63))
+write-csv "/tmp/genesis_table.csv" table
+print "csv back: " (read-csv "/tmp/genesis_table.csv") "\n"
+
+# a folder
+print "/tmp has " (length (list-dir "/tmp")) " entries\n"
+remove tmpfile
+remove logfile
+remove datafile
+remove "/tmp/genesis_table.csv"
+print "is the first file still there? " (file? tmpfile) "\n"

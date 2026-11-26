@@ -1,0 +1,54 @@
+# phase_vocoder.gen -- the phase vocoder: stretching in time, changing the pitch, moving the
+# formants; and three effects made by hand on the spectra of the frames.
+# After the Musil example phase_vocoder.mu.
+# Run from the repository root:  genesis examples/phase_vocoder.gen [-- sound.wav]
+#
+# (pvoc x stretch pitch formant) does the three at once, each on its own; a value given as an
+# array is a curve read along the sound. The phases are locked around the peaks of the spectrum
+# and the formants are kept through the cepstral envelope.
+try (load "dsp.gen") e (load "src/dsp.gen")           # the library as installed, or from the repository
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/Vox.wav"))
+set rate (at w 0)
+set x (slice (at w 1) 0 (* 6 rate))                   # six seconds are enough to hear each one
+print (length x) " samples at " rate " Hz\n"
+
+def out (name y rate) {
+    set path (str "/tmp/genesis_pvoc_" name ".wav")
+    write-wav path rate (normalize y 0.9)
+    print name ": " (fixed (/ (length y) rate) 2) " s -> " path "\n"
+}
+
+# --- three effects written with stft and istft: the magnitudes kept, the phases replaced ---
+def robot (x size) {                                  # every phase 0: the frames become the pitch
+    set s (stft x size (/ size 4))
+    istft (polar (mag s) (map * (mag s) 0)) (/ size 4)
+}
+def whisper (x size) {                                # every phase at random: no pitch is left
+    set s (stft x size (/ size 4))
+    istft (polar (mag s) (map (fn (m) (* (pi) (noise (length m)))) (mag s))) (/ size 4)
+}
+def denoise (x size amount) {                         # what is below amount times the largest bin, removed
+    set s (stft x size (/ size 4))
+    set m (mag s)
+    set floor-level (* amount (max (apply cat [] (map max m))))
+    istft (polar (map (fn (m level) (* m (> m level))) m floor-level) (phase s)) (/ size 4)
+}
+
+set t0 (clock)
+out "stretch_2" (pvoc x 2 1 1) rate
+out "stretch_4" (pvoc x 4 1 1) rate
+out "stretch_ramp_1_3" (pvoc x [1 3] 1 1) rate
+out "pitch_1.5" (pvoc x 1 1.5 1.5) rate                       # the formants go up with the pitch
+out "pitch_1.5_formants" (pvoc x 1 1.5 1) rate                # the formants stay
+out "pitch_0.5_formants" (pvoc x 1 0.5 1) rate
+out "formants_0.8" (pvoc x 1 1 0.8) rate                      # a larger mouth, the same pitch
+out "glissando" (pvoc x 1 [1 2] 1) rate                       # an octave up over the sound
+out "everything" (pvoc x 1.5 0.75 1) rate
+out "robot" (robot x 1024) rate
+out "whisper" (whisper x 1024) rate
+out "denoise" (denoise x 2048 0.02) rate
+print "all in " (fixed (- (clock) t0) 1) " s\n"

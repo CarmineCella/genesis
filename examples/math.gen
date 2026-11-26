@@ -1,0 +1,42 @@
+# math.gen -- the mathematical functions, on numbers and on whole arrays.
+# After the Musil example math.mu.      Run: genesis examples/math.gen
+try (load "stdlib.gen") e (load "src/stdlib.gen")     # for mod: the library as installed, or from the repository
+
+def ceil (x) (- (floor (- x)))             # the core has floor only
+set pi (* 4 (atan 1))
+
+print "floor(3.7)  = " (floor 3.7) "\n"
+print "ceil(3.2)   = " (ceil 3.2) "\n"
+print "abs(-7.5)   = " (abs -7.5) "\n"
+print "sqrt(144)   = " (sqrt 144) "\n"
+print "pow(2, 10)  = " (pow 2 10) "\n"
+print "log(1)      = " (log 1) "\n"
+print "sin(0)      = " (sin 0) "\n"
+print "cos(0)      = " (cos 0) "\n"
+print "sin(pi/2)   = " (sin (/ pi 2)) "\n"
+print "17 mod 5    = " (mod 17 5) "\n"
+print "100 mod 7   = " (mod 100 7) "\n"
+
+# every one of them works element by element on an array
+set v [1 4 9 16]
+print "sqrt of " v " = " (sqrt v) "\n"
+print "v * 2 + 1 = " (+ (* v 2) 1) "\n"
+
+# the whole part of a square root, by Newton's method
+def isqrt (n) {
+    set x n
+    set y (floor (/ (+ x 1) 2))
+    while (< y x) {
+        set x y
+        set y (floor (/ (+ x (/ n x)) 2))
+    }
+    return x
+}
+print "isqrt(144) = " (isqrt 144) "\n"
+print "isqrt(100) = " (isqrt 100) "\n"
+print "isqrt(50)  = " (isqrt 50) "\n"
+
+# random numbers: with a seed they are the same every time
+print "--- 5 random numbers from 0 to 1 ---\n"
+print (rand 5 42) "\n"
+print "rounded to 3 places: " (/ (floor (+ (* (rand 5 42) 1000) 0.5)) 1000) "\n"

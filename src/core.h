@@ -188,6 +188,8 @@ inline void print(const Val& x, std::ostream& o, bool raw = false, int digits = 
         o << '"';
         for (char c : *s) {
             if (c == '\n') o << "\\n";
+            else if (c == '\t') o << "\\t";
+            else if (c == '\r') o << "\\r";
             else o << (c == '"' || c == '\\' ? "\\" : "") << c;
         }
         o << '"';
@@ -284,7 +286,9 @@ inline std::string scan(std::istream& in) {
             if (c == EOF) fail("unterminated string");
             if (c == '\\') {
                 c = in.get();
-                if (c == 'n') c = '\n';
+                if (c == 'n') c = '\n';  // \n, \t and \r are a line end, a tab and a return
+                else if (c == 't') c = '\t';
+                else if (c == 'r') c = '\r';
             }
             tok += char(c);
         }

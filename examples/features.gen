@@ -1,0 +1,85 @@
+# features.gen -- descriptors of a sound frame by frame (centroid, spread, flatness, rolloff,
+# flux, pitch, energy, zero crossings), then a new sound made from the pitch and the energy alone.
+# After the Musil example features.mu.
+# Run from the repository root:  genesis examples/features.gen [-- sound.wav]
+try (load "dsp.gen") e (load "src/dsp.gen")           # the library as installed, or from the repository
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+def pad (v width) {                                   # v as text, with spaces in front up to a width
+    set s (str v)
+    while (< (length s) width) (set s (cat " " s))
+    return s
+}
+def track (f l extra) (apply cat [] (map f l extra))  # one number for each element of l, as an array
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/Vox.wav"))
+set rate (at w 0)
+set x (slice (at w 1) 0 (* 8 rate))
+set n 4096
+set hop 1024
+set freqs (* (range (+ (/ n 2) 1)) (/ rate n))        # the frequency of every bin
+set pieces (frames x n hop)                           # the sound cut in frames
+set m (mag (fft (map * pieces (hann n))))             # the magnitudes of every frame under a window
+print (length m) " frames of " n " samples, hop " hop "\n"
+
+# --- descriptors of a spectrum: a is the magnitudes of one frame, f the frequencies ---
+def spectral-centroid (a f) (/ (sum (* a f)) (+ (sum a) 1e-12))
+def spectral-spread (a f) (sqrt (/ (sum (* a (pow (- f (spectral-centroid a f)) 2))) (+ (sum a) 1e-12)))
+def spectral-flatness (a f) (/ (exp (/ (sum (log (+ a 1e-12))) (length a))) (+ (/ (sum a) (length a)) 1e-12))
+def spectral-rolloff (a f) (at f (at (where (>= (cumsum a) (* 0.85 (sum a)))) 0))     # 85% of the energy is below it
+set centroids (track spectral-centroid m freqs)
+set spreads (track spectral-spread m freqs)
+set flatness (track spectral-flatness m freqs)
+set rolloff (track spectral-rolloff m freqs)
+set flux (build (- (length m) 1) (fn (i m) (sqrt (sum (pow (- (at m (+ i 1)) (at m i)) 2)))) m)
+
+# --- descriptors of the samples of a frame ---
+def zero-crossings (s extra) (/ (sum (/= (> (slice s 0 -1) 0) (> (slice s 1) 0))) (length s))
+def loudness (s extra) (rms s)
+# the pitch by autocorrelation: the lag, between those of 1000 and 60 Hz, at which the frame is
+# most like itself; 0 when it is not like itself enough to have a pitch
+def pitch (s rate) {
+    set r (slice (xcorr s s) (- (length s) 1))        # the lags from 0 on
+    if (<= (at r 0) 0) (return 0)
+    set lo (floor (/ rate 1000))
+    set part (slice r lo (floor (/ rate 60)))
+    set lag (+ lo (at (where (= part (max part))) 0))
+    if (> (/ (max part) (at r 0)) 0.4) (/ rate lag) 0
+}
+set f0 (track pitch pieces rate)
+set energy (track loudness pieces 0)
+set crossings (track zero-crossings pieces 0)
+
+print "\nframe  centroid  spread  flatness  rolloff     f0   energy    zcr\n"
+set k 0
+while (< k (length m)) {
+    print (pad k 5) (pad (fixed (at centroids k) 0) 10) (pad (fixed (at spreads k) 0) 8) (pad (fixed (at flatness k) 3) 10)
+    print (pad (fixed (at rolloff k) 0) 9) (pad (fixed (at f0 k) 0) 7) (pad (fixed (at energy k) 3) 9) (pad (fixed (at crossings k) 3) 7) "\n"
+    set k (+ k 24)
+}
+set voiced (* (> f0 0) (> energy (* 0.05 (max energy))))
+print "\nmean f0 where voiced: " (fixed (/ (sum (* f0 voiced)) (sum voiced)) 1) " Hz in " (sum voiced) " frames of " (length voiced) "\n"
+print "the largest flux is at frame " (at (where (= flux (max flux))) 0) "\n"
+
+# --- resynthesis: a wave of a few harmonics that follows the pitch and the energy ---
+# Where a frame has no pitch the last one found is held, so that the oscillator never slides
+# through nonsense on its way into a silence or out of it
+def held (f0 voiced) {
+    set out (slice f0 0 0)
+    set last 0
+    set i 0
+    while (< i (length f0)) {
+        if (at voiced i) (set last (at f0 i))
+        set out (cat out last)
+        set i (+ i 1)
+    }
+    return out
+}
+set total (* (length f0) hop)
+set place (/ (range total) hop)                       # where each sample is, in frames
+set f (interp (held f0 voiced) place)
+set level (* (interp energy place) (interp voiced place))
+set wave (+ (osc f rate total) (* 0.7 (osc (* 2 f) rate total)) (* 0.5 (osc (* 3 f) rate total)) (* 0.3 (osc (* 4 f) rate total)))
+write-wav "/tmp/genesis_features_resynth.wav" rate (normalize (* level wave) 0.9)
+print "wrote /tmp/genesis_features_resynth.wav, " total " samples\n"

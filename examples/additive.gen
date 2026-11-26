@@ -1,0 +1,42 @@
+# additive.gen -- additive synthesis: the spectrum of a sound analysed, its strongest partials
+# kept, and the sound made again with one oscillator for each.
+# After the Musil example additive.mu.
+# Run from the repository root:  genesis examples/additive.gen [-- sound.wav]
+try (load "stdlib.gen") e (load "src/stdlib.gen")     # for sort: the libraries as installed, or from the repository
+try (load "dsp.gen") e (load "src/dsp.gen")
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/gong_c_sharp.wav"))
+set rate (at w 0)
+set x (at w 1)
+set samples (min (cat (length x) (* 6 rate)))
+
+# one long transform of the whole sound gives its average spectrum
+set m (mag (fft (* x (hann (length x)))))
+set spacing (/ rate (length x))                       # Hz between two bins
+set m (* m (> (range (length m)) (/ 30 spacing)))     # what is below 30 Hz is not a partial
+print "spectrum: " (length m) " bins, " (fixed spacing 2) " Hz apart\n"
+
+# the peaks above 2% of the strongest, and of those the 12 strongest
+set bins (peaks m (* 0.02 (max m)))
+set found (map (fn (k m) (list (at m k) k)) bins m)   # (amplitude bin) for each peak
+set strong (sort found (fn (a b) (> (at a 0) (at b 0))))
+set strong (slice strong 0 (min (cat 12 (length strong))))
+set strong (sort strong (fn (a b) (< (at a 1) (at b 1))))     # by frequency again
+print "partials kept: " (length strong) " of " (length bins) "\n"
+map (fn (p spacing top) (print "  " (fixed (* (at p 1) spacing) 1) " Hz   level " (fixed (/ (at p 0) top) 3) "\n")) strong spacing (max m)
+
+# resynthesis: each partial an oscillator of constant frequency with an amplitude that dies away
+set decay (exp (* -2.5 (/ (range samples) rate)))
+set out (zeros samples)
+set i 0
+while (< i (length strong)) {
+    set p (at strong i)
+    set out (+ out (* (at p 0) decay (osc (* (at p 1) spacing) rate samples)))
+    set i (+ i 1)
+}
+print "resynthesised " (length out) " samples; centroid of the original " (fixed (centroid x rate) 0) " Hz, of the copy " (fixed (centroid out rate) 0) " Hz\n"
+write-wav "/tmp/genesis_additive.wav" rate (normalize out 0.9)
+print "wrote /tmp/genesis_additive.wav\n"

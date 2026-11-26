@@ -1,0 +1,52 @@
+# onsets.gen -- where do things start? The spectral flux (how much every bin grows from one
+# frame to the next, added up) rises at an attack; its peaks above a threshold, at least a
+# window apart, are the onsets. The sound is then cut into pieces at those times.
+# After the Musil example onsets.mu.
+# Run from the repository root:  genesis examples/onsets.gen [-- sound.wav]
+try (load "stdlib.gen") e (load "src/stdlib.gen")     # for reverse: the libraries as installed, or from the repository
+try (load "dsp.gen") e (load "src/dsp.gen")
+
+def fixed (x d) (/ (floor (+ (* x (pow 10 d)) 0.5)) (pow 10 d))     # x with d decimals
+
+set given (args)
+set w (read-wav (if (> (length given) 0) (at given 0) "samples/drums.wav"))
+set rate (at w 0)
+set x (mono (slice w 1))                              # all the channels as one
+set n 1024
+set hop 256
+print (fixed (/ (length x) rate) 2) " s at " rate " Hz\n"
+
+# 1. the strength of the onsets: one number for each frame
+def flux-of (x n hop) {
+    set m (mag (stft x n hop))                        # the magnitudes of every frame
+    build (- (length m) 1) (fn (i m) {
+        set d (- (at m (+ i 1)) (at m i))
+        sum (* d (> d 0))                             # only what grows counts
+    }) m
+}
+set flux (flux-of x n hop)
+print (length flux) " frames; the largest flux is " (fixed (max flux) 1) "\n"
+
+# 2. the onsets: the peaks of the flux above a quarter of its maximum, at least a window apart
+def apart (found gap) {                               # the indices of found without those too close to the one before
+    if (= (length found) 0) (return found)
+    set kept (slice found 0 1)
+    set i 1
+    while (< i (length found)) {
+        if (>= (- (at found i) (at kept -1)) gap) (set kept (cat kept (at found i)))
+        set i (+ i 1)
+    }
+    return kept
+}
+set frames-on (apart (peaks flux (* 0.25 (max flux))) (/ n hop))
+# frame k of the stft starts (n - hop) samples before sample k * hop, and the flux at i is that of frame i + 1
+set samples-on (* (> frames-on 2) (- (* (+ frames-on 1) hop) (- n hop)))
+print (length samples-on) " onsets, in seconds: " (fixed (/ samples-on rate) 3) "\n"
+
+# 3. the pieces between the onsets, and the sound put together again with its pieces in reverse order
+set bounds (cat samples-on (length x))
+set pieces (map (fn (i x bounds) (slice x (at bounds i) (at bounds (+ i 1)))) (range (length samples-on)) x bounds)
+print "length of the pieces (s): " (fixed (/ (apply cat [] (map length pieces)) rate) 3) "\n"
+set reversed (apply cat (reverse pieces))
+write-wav "/tmp/genesis_onsets_reversed.wav" rate reversed
+print "wrote /tmp/genesis_onsets_reversed.wav: " (length reversed) " samples, the pieces in reverse order\n"
