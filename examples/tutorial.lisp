@@ -1,5 +1,6 @@
 ; tutorial.lisp -- a tour of the whole Genesis core.
-;
+; It uses the standard library, so load that first: genesis stdlib.lisp tutorial.lisp
+; The comment after each line is what the line prints.
 
 ; ---------------------------------------------------------------- 1. values
 ; There are five kinds of value: number, string, symbol, list, primitive.
@@ -119,6 +120,14 @@
 (println (fn (x) (+ x 1)))            ; => (fn (x) (+ x 1))
 (println square)                      ; => (fn (x) (* x x))
 
+; So set can keep a function in a variable of the current call: a helper that
+; exists only inside quarter. Such a helper cannot call itself, because inside
+; its own body the name half is not visible.
+(defun quarter (x)
+  (set half (fn (v) (/ v 2)))
+  (half (half x)))
+(println (quarter 8))                 ; => 2
+
 ; defun is allowed only at the top level of a file, never inside another form.
 
 
@@ -153,7 +162,7 @@
 
 
 ; -------------------------------------------------------------- 7. sequences
-; Lists, strings and arrays are all sequences. Four functions work on all three.
+; Lists, strings and arrays are all sequences. These functions work on all three.
 
 (println (length '(a b c)))           ; => 3
 (println (length "hello"))            ; => 5
@@ -168,6 +177,18 @@
 
 ; Indices start at 0. A negative index counts from the end. An index outside
 ; the sequence is an error.
+
+; subseq takes elements at a regular spacing; pick takes them at any positions,
+; given as an array of indices. The result is a sequence of the same kind.
+(println (pick '(a b c d) [3 0 0]))   ; => (d a a)
+(println (pick "hello" [4 0]))        ; => oh
+(println (pick '(a b c d) (range 3 -1 -1)))     ; => (d c b a)
+
+; where gives the indices of the elements of an array that are not 0. With a
+; comparison and pick it selects the elements for which a condition holds.
+(set d [5 -2 7 -9])
+(println (where (> d 0)))             ; => [0 2]
+(println (pick d (where (> d 0))))    ; => [5 7]
 
 
 ; ------------------------------------------------------------------ 8. lists

@@ -1,5 +1,5 @@
 // genesis.h -- the core of the Genesis language.
-//
+// (c) 2026 by Carmine-Emanuele Cella
 
 #ifndef GENESIS_H
 #define GENESIS_H
@@ -21,6 +21,7 @@
 #include <variant>
 #include <vector>
 
+namespace genesis {
 // ------------------------------------------------------------------- 1. AST
 struct Val;
 struct Frame;
@@ -29,8 +30,8 @@ using Ptr = std::shared_ptr<const List>;
 using Array = std::valarray<double>;
 using Num = std::shared_ptr<const Array>;
 struct Sym { std::string n; bool operator==(const Sym& o) const { return n == o.n; } };
-struct Prim {  // sig: "x" required, "x?" optional, "..." any number more; lo and hi are worked out from it by init
-    const char *name, *sig; Val (*f)(List&, Frame&); int lo = 0, hi = 0;  // f gets the arguments and the calling frame
+struct Prim {  // sig: "x" required, "x?" optional, "..." any number more
+    const char *name, *sig; Val (*f)(List&, Frame&);  // f gets the arguments and the calling frame
     bool operator==(const Prim& o) const { return f == o.f; }
 };
 struct Val { std::variant<Ptr, Num, std::string, Sym, Prim> v; };  // null Ptr = nil = empty list
@@ -180,13 +181,16 @@ inline Val read(std::istream& in, const std::string& t, bool toplevel = true) { 
 }
 
 // ------------------------------------------------------------------ 4. eval
-struct Form { std::string_view name; const char* sig; int lo, hi; };  // a special form: its arguments, fewest and most (-1: any)
+struct Form { std::string_view name; const char* sig; };          // a special form and its arguments, written as for a primitive
 enum { QUOTE, FN, IF, PROGN, WHILE, SET, DEFUN, AND, OR, CALL };      // the order of the table
 inline const Form forms[] = {
-    {"quote", "x", 1, 1}, {"fn", "params ...", 1, -1}, {"if", "test then else?", 2, 3}, {"progn", "...", 0, -1}, {"while", "test ...", 1, -1},
-    {"set", "name value", 2, 2}, {"defun", "name params ...", 2, -1}, {"and", "...", 0, -1}, {"or", "...", 0, -1}};
-inline void arity(const char* name, const char* sig, int lo, int hi, size_t n) {  // n arguments given: the usage, if that is wrong
-    if (n < size_t(lo) || (hi >= 0 && n > size_t(hi))) fail(std::string("expected (") + name + (*sig ? " " : "") + sig + ")");
+    {"quote", "x"}, {"fn", "params ..."}, {"if", "test then else?"},  /// The argument itself, not evaluated. `'x` is short for `(quote x)`. | A function without a name. | `then` if `test` is true, otherwise `else` (or `nil`).
+    {"progn", "..."}, {"while", "test ..."}, {"set", "name value"},   /// Runs the forms in order; the value of the last. | Repeats the forms while `test` is true; `nil`. | Gives `name` the value; creates it if new.
+    {"defun", "name params ..."}, {"and", "..."}, {"or", "..."}};     /// Defines a global function. Top level only. | The first false value, or the last value. | The first true value, or the last value.
+inline void arity(const char* name, const char* sig, size_t n) {  // n arguments given: the usage, if the signature does not allow that
+    size_t lo = 0, opt = 0; bool any = false;                     // counted at the last character of each word of the signature
+    for (const char* p = sig; *p; p++) if (*p != ' ' && (p[1] == ' ' || !p[1])) { if (*p == '.') any = true; else if (*p == '?') opt++; else lo++; }
+    if (n < lo || (!any && n > lo + opt)) fail(std::string("expected (") + name + (*sig ? " " : "") + sig + ")");
 }
 inline Frame& globals(Frame& e) { return e.up ? *e.up : e; }
 inline Frame bind(const Val& f, List& args, Frame* g) {  // f is (fn (params) body...); g is the global frame
@@ -202,7 +206,7 @@ inline Frame bind(const Val& f, List& args, Frame* g) {  // f is (fn (params) bo
 }
 inline Val run(const Prim& p, List& args, Frame& e) {  // a primitive call: arity checked here, named for errors
     prim = p.name;
-    arity(p.name, p.sig, p.lo, p.hi, args.size());
+    arity(p.name, p.sig, args.size());
     Val r = p.f(args, e);
     prim = nullptr;
     return r;
@@ -225,7 +229,7 @@ inline Val eval(Val x, Frame* env) {
         std::string_view h = is<Sym>(l[0]) ? std::string_view(sym(l[0])) : std::string_view();
         int form = 0;
         while (form < CALL && h != forms[form].name) form++;
-        if (form < CALL) arity(forms[form].name.data(), forms[form].sig, forms[form].lo, forms[form].hi, l.size() - 1);
+        if (form < CALL) arity(forms[form].name.data(), forms[form].sig, l.size() - 1);
 
         switch (form) {
         case QUOTE: return l[1];
@@ -269,7 +273,7 @@ inline Val eval(Val x, Frame* env) {
         args.reserve(l.size() - 1);
         for (size_t i = 1; i < l.size(); i++) args.push_back(eval(l[i], env));
         if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args, *env);
-        auto name = is<Sym>(l[0]) ? g->m.find(sym(l[0])) : g->m.end();
+        auto name = is<Sym>(l[0]) && !env->m.count(sym(l[0])) ? g->m.find(sym(l[0])) : g->m.end();  // a local name is not a function's
         fun = name == g->m.end() ? &ANON : &name->first;
         local = bind(f, args, g);  // tail call: replace the frame and loop
         env = &local;
@@ -385,6 +389,14 @@ inline Val cat(List& a, Frame&) {  // (cat x ...): all arrays, all lists or all 
 inline Val elt(List& a, Frame&) {  // (elt x i): an element of an array, a list or a string; -1 is the last
     return item(a[0], index(a[1], length(a[0]), length(a[0])));
 }
+inline Val pick(List& a, Frame&) {  // (pick x i): the elements of x at the indices in array i, as a sequence of the type of x
+    size_t n = length(a[0]);
+    auto at = [&](double d) { return index(num(d), n, n); };
+    if (is<Num>(a[0])) { Array r(arr(a[1]).size()); for (size_t k = 0; k < r.size(); k++) r[k] = arr(a[0])[at(arr(a[1])[k])]; return vec(std::move(r)); }
+    List l; std::string t;
+    for (double d : arr(a[1])) is<Ptr>(a[0]) ? l.push_back(lst(a[0])[at(d)]) : t.push_back(str(a[0])[at(d)]);
+    return is<Ptr>(a[0]) ? mk(std::move(l)) : Val{t};
+}
 inline Val array_to_list(List& a, Frame&) { List r; for (double d : arr(a[0])) r.push_back(num(d)); return mk(std::move(r)); }
 inline Val list_to_array(List& a, Frame&) {  // the list must hold scalars
     std::vector<double> v;
@@ -393,39 +405,43 @@ inline Val list_to_array(List& a, Frame&) {  // the list must hold scalars
 }
 inline const Array& some(const Val& x) { if (!arr(x).size()) fail("empty array"); return arr(x); }
 
-// the table: name in the language, signature, C++ function
+// the table: name in the language, signature, C++ function. A comment that starts with three slashes is the manual's text for the
+// entries that begin on its line: one text for each, separated by |, or one for all; [Title] opens a group (see docs/reference.py)
 #define P(name, sig, ...) Prim{name, sig, [](List& a, Frame& e) -> Val { (void)a; (void)e; __VA_ARGS__ }}
 #define U(name, f) Prim{name, "x", unary<f>}
 #define C(name, op) Prim{name, "x y", compare<op>}
 inline const Prim prims[] = {
-    Prim{"+", "x ...", arith<std::plus<>, 0>}, Prim{"-", "x ...", arith<std::minus<>, 0>},
-    Prim{"*", "x ...", arith<std::multiplies<>, 1>}, Prim{"/", "x ...", arith<std::divides<>, 1>}, Prim{"expt", "x y", arith<Pow, 1>},
-    C("<", std::less<>), C("<=", std::less_equal<>), C("=", std::equal_to<>),
-    C(">", std::greater<>), C(">=", std::greater_equal<>), C("/=", std::not_equal_to<>),
-    U("abs", std::fabs), U("sqrt", std::sqrt), U("exp", std::exp), U("log", std::log), U("floor", std::floor),
-    U("sin", std::sin), U("cos", std::cos), U("tan", std::tan), U("atan", std::atan),
-    Prim{"range", "start? end step?", range}, Prim{"build", "n f ...", build}, Prim{"map", "f seq ...", map},
-    Prim{"subseq", "x start end? step?", subseq}, Prim{"cat", "x ...", cat}, Prim{"elt", "x i", elt}, Prim{"array->list", "x", array_to_list}, Prim{"list->array", "l", list_to_array},
-    P("sum", "x", return num(arr(a[0]).size() ? arr(a[0]).sum() : 0);),
-    P("maximum", "x", return num(some(a[0]).max());),
-    P("minimum", "x", return num(some(a[0]).min());),
-    P("length", "x", return num(double(length(a[0])));),
-    P("list", "...", return mk(a);),
-    P("equal", "a b", return num(equal(a[0], a[1]));),
-    P("type", "x", static const char* n[] = {"list", "number", "string", "symbol", "primitive"};
+    Prim{"+", "x ...", arith<std::plus<>, 0>}, Prim{"-", "x ...", arith<std::minus<>, 0>},  /// [Arithmetic, element by element] Sum. | Difference; with one argument, the negative.
+    Prim{"*", "x ...", arith<std::multiplies<>, 1>}, Prim{"/", "x ...", arith<std::divides<>, 1>}, Prim{"expt", "x y", arith<Pow, 1>},  /// Product. | Quotient; with one argument, the reciprocal. | `x` to the power `y`.
+    C("<", std::less<>), C("<=", std::less_equal<>), C("=", std::equal_to<>),               /// [Comparison, element by element, 1 or 0] Less than. | Less than or equal. | Equal (numbers).
+    C(">", std::greater<>), C(">=", std::greater_equal<>), C("/=", std::not_equal_to<>),  /// Greater than. | Greater than or equal. | Not equal.
+    U("abs", std::fabs), U("sqrt", std::sqrt), U("exp", std::exp), U("log", std::log), U("floor", std::floor),  /// [Mathematics, element by element] Absolute value. | Square root. | e to the power `x`. | Natural logarithm. | Largest whole number not above `x`.
+    U("sin", std::sin), U("cos", std::cos), U("tan", std::tan), U("atan", std::atan),  /// Sine (radians). | Cosine. | Tangent. | Arc tangent.
+    Prim{"range", "start? end step?", range}, Prim{"build", "n f ...", build}, Prim{"map", "f seq ...", map},  /// [Sequences: lists, strings, arrays] Numbers from `start` (0) up to, not including, `end`, by `step` (1). | `(f i ...)` for `i` from 0 to `n`-1: an array if all results are single numbers, else a list. | The list of `(f x ...)` for each element; a sequence of length 1 is given to every call.
+    Prim{"subseq", "x start end? step?", subseq}, Prim{"cat", "x ...", cat}, Prim{"elt", "x i", elt},  /// Elements from `start` up to, not including, `end`, by `step`. | The sequences joined; all of the same kind. | Element `i`; a negative `i` counts from the end.
+    Prim{"pick", "x i", pick}, Prim{"array->list", "x", array_to_list}, Prim{"list->array", "l", list_to_array},  /// The elements at the indices in array `i`, as a sequence of the kind of `x`. | The elements as a list. | A list of numbers as an array.
+    P("where", "x", std::vector<double> v; for (size_t i = 0; i < arr(a[0]).size(); i++) if (arr(a[0])[i] != 0) v.push_back(double(i));
+                    return vec(Array(v.data(), v.size()));),  /// The indices of the elements of an array that are not 0.
+    P("sum", "x", return num(arr(a[0]).size() ? arr(a[0]).sum() : 0);),  /// Sum of the elements; 0 for an empty array.
+    P("maximum", "x", return num(some(a[0]).max());),      /// Largest element.
+    P("minimum", "x", return num(some(a[0]).min());),      /// Smallest element.
+    P("length", "x", return num(double(length(a[0])));),  /// Number of elements.
+    P("list", "...", return mk(a);),                    /// [Values] A list of the arguments.
+    P("equal", "a b", return num(equal(a[0], a[1]));),  /// 1 if the two values are the same in kind and content, else 0.
+    P("type", "x", static const char* n[] = {"list", "number", "string", "symbol", "primitive"};  /// `number`, `string`, `symbol`, `list` or `primitive`.
                    return Val{Sym{n[a[0].v.index()]}};),
-    P("apply", "f ... list", List r(a.begin() + 1, a.end() - 1);  // (apply f x y list) is (f x y and the elements of list)
+    P("apply", "f ... list", List r(a.begin() + 1, a.end() - 1);  /// Calls `f` with the given arguments followed by the elements of `list`.
                              r.insert(r.end(), lst(a.back()).begin(), lst(a.back()).end()); return call(a[0], r, e);),
-    P("str", "...", return Val{text(a)};),
-    P("error", "...", fail(text(a));),
-    Prim{"read-file", "file", read_file}, Prim{"write-file", "file ...", write_file},
-    P("princ", "x", print(a[0], std::cout, true); return a[0];),
-    P("load", "file", return load(str(a[0]), e);),  // the file's forms run in the calling frame
-    P("env", "", List vars, funs;  // (variables functions): the names in the current frame, and the global functions
+    P("str", "...", return Val{text(a)};),  /// The printed forms of the arguments, joined into a string.
+    P("error", "...", fail(text(a));),      /// Stops with the arguments, joined, as the message.
+    Prim{"read-file", "file", read_file}, Prim{"write-file", "file ...", write_file},  /// [Files and output] The values in a file, as a list, not evaluated. | Writes the values to a file, one per line, exactly; gives the file name.
+    P("princ", "x", print(a[0], std::cout, true); return a[0];),  /// Prints `x` (a string without quotes); gives `x`.
+    P("load", "file", return load(str(a[0]), e);),  /// Runs a file of code in the place where it is called; the value of its last form.
+    P("env", "", List vars, funs;  /// [Inspection] Two lists of names: the variables of the place where it is called, and the global functions.
                  for (auto& [k, v] : e.m) vars.push_back(Val{Sym{k}});
                  for (auto& [k, v] : globals(e).m) funs.push_back(Val{Sym{k}});
                  return mk(List{mk(std::move(vars)), mk(std::move(funs))});),
-    P("help", "what?",  // (help): every form and function as a call template; (help x): the one named by, or equal to, x
+    P("help", "what?",  /// Prints how to call the form or function named by, or equal to, `what`; with no argument, all of them.
       std::string want = a.empty() ? "" : is<Sym>(a[0]) ? sym(a[0]) : is<std::string>(a[0]) ? str(a[0]) : "";
       bool found = a.empty();
       for (auto& f : forms) if (a.empty() || want == f.name) { std::cout << '(' << f.name << ' ' << f.sig << ")\n"; found = true; }
@@ -444,14 +460,10 @@ inline const Prim prims[] = {
 #undef C
 
 // ------------------------------------------------------------- 6. interface
-inline void init(Frame& env) {  // makes env the top level of a new interpreter: gives it its functions, then loads the prelude
+inline void init(Frame& env) {  // makes env the top level of a new interpreter: gives it its functions
     env.own = std::make_unique<Frame>();  // the functions: the primitives now, the defuns later
     Frame& g = *env.own;
-    for (Prim p : prims) {      // a copy of each entry; its arity comes from the signature
-        std::istringstream in(p.sig);
-        for (std::string t; in >> t;) { if (t == "...") p.hi = -1; else { p.lo += t.back() != '?'; if (p.hi >= 0) p.hi++; } }
-        g.m[p.name] = Val{p};
-    }
+    for (auto& p : prims) g.m[p.name] = Val{p};
     env.up = &g;
 }
 inline Val load(const std::string& name, Frame& env) {  // read and evaluate every form of a file in env; the last value
@@ -480,13 +492,13 @@ inline void repl(Frame& env) {  // print (eval (read))
             print(eval(read(std::cin, t), &env), std::cout);
             std::cout << '\n';
         } catch (std::exception& e) {
-            std::cout << "error: " << e.what() << '\n';
+            std::cerr << "error: " << e.what() << '\n';
             prim = nullptr; fun = nullptr;
             std::cin.ignore(1 << 30, '\n');  // after an error the rest of the line is dropped
         }
     }
 }
-
+}
 #endif // GENESIS_H
 
 // eof

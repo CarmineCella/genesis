@@ -1,3 +1,9 @@
 genesis
 tests/*.tmp
 tests/*.tmp2
+docs/reference.tex
+docs/*.aux
+docs/*.log
+docs/*.out
+docs/*.toc
+examples/*.tmp

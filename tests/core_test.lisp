@@ -1,5 +1,5 @@
-; test.lisp -- every special form, primitive and prelude function against the value it should give.
-;
+; core_test.lisp -- every special form and primitive against the value it should give.
+; It uses nothing from the standard library: run it alone (genesis core_test.lisp, or make test).
 
 (defun near (a b) (< (maximum (abs (- a b))) 1e-9))   ; equal within rounding, for results that are not exact
 (set tests nil)
@@ -112,6 +112,15 @@
   (list "elt from the end"        (elt '(a b c) -1)               'c)
   (list "elt string"              (elt "hello" 1)                 "e")
   (list "elt array"               (elt [10 20 30] 2)              30)
+  (list "pick array"              (pick [10 20 30 40] [3 0 0])    [40 10 10])
+  (list "pick list"               (pick '(a b c) [2 -1 0])        '(c c a))
+  (list "pick string"             (pick "hello" [4 0])            "oh")
+  (list "pick one from a list"    (pick '(a b c) 1)               '(b))
+  (list "pick none"               (list (pick '(a b) []) (pick "ab" []) (pick [1 2] [])) (list nil "" []))
+  (list "pick reverses"           (pick '(a b c) (range 2 -1 -1)) '(c b a))
+  (list "where"                   (where [0 3 0 -1])              [1 3])
+  (list "where none"              (where [0 0])                   [])
+  (list "where filters"           (pick [5 -2 7 -9] (where (> [5 -2 7 -9] 0))) [5 7])
   (list "subseq list"             (subseq '(a b c d) 1 3)         '(b c))
   (list "subseq to the end"       (subseq '(a b c d) 2)           '(c d))
   (list "subseq negative end"     (subseq '(a b c d) 0 -1)        '(a b c))
@@ -191,51 +200,24 @@
 )))
 
 (defun names-inside (a b) (set c 1) (elt (env) 0))                ; the variables of one call
-(defun has (name l) (not (null (assoc name (map list l)))))
+(defun has (name l) (> (sum (list->array (map equal l (list name)))) 0))
 (set tests (cat tests (list
   (list "env shape"               (length (env))                  2)
   (list "env top-level variable"  (has 'loaded-variable (elt (env) 0)) 1)
   (list "env has no functions among the variables" (has 'map (elt (env) 0)) 0)
   (list "env primitive"           (has 'map (elt (env) 1))        1)
   (list "env defined function"    (has 'twice (elt (env) 1))      1)
-  (list "env prelude function"    (has 'sort (elt (env) 1))       1)
   (list "env inside a function"   (names-inside 1 2)              '(a b c))
-)))
-
-; ------------------------------------------------------------------ prelude
-(set tests (cat tests (list
-  (list "not"                     (list (not 0) (not nil) (not 5) (not "a")) '(1 1 0 0))
-  (list "null"                    (list (null nil) (null 0) (null '(1)) (null [])) '(1 0 0 0))
-  (list "numberp"                 (list (numberp 1) (numberp [1 2]) (numberp "1")) '(1 1 0))
-  (list "stringp"                 (list (stringp "a") (stringp 'a)) '(1 0))
-  (list "symbolp"                 (list (symbolp 'a) (symbolp "a")) '(1 0))
-  (list "listp"                   (list (listp '(1)) (listp nil) (listp [1])) '(1 1 0))
-  (list "mod"                     (list (mod 7 3) (mod -7 3) (mod 7 -3)) '(1 2 -2))
-  (list "mod array"               (mod [5 6 7] 3)                 [2 0 1])
-  (list "println value"           (println "")                    "")
-  (list "prepend"                 (prepend 0 '(1 2))              '(0 1 2))
-  (list "prepend to nil"          (prepend 'a nil)                '(a))
-  (list "first"                   (list (first '(a b)) (first nil) (first [7 8])) '(a nil 7))
-  (list "rest"                    (list (rest '(a b c)) (rest '(a)) (rest nil)) '((b c) nil nil))
-  (list "reverse"                 (reverse '(1 2 3))              '(3 2 1))
-  (list "reverse nil"             (reverse nil)                   nil)
-  (list "assoc found"             (assoc 'b '((a 1) (b 2)))       '(b 2))
-  (list "assoc string key"        (assoc "x" '(("x" 1)))          '("x" 1))
-  (list "assoc missing"           (assoc 'z '((a 1)))             nil)
-  (list "merge-sorted"            (merge-sorted '(1 4) '(2 3 5) <) '(1 2 3 4 5))
-  (list "sort ascending"          (sort '(5 3 9 1 7) <)           '(1 3 5 7 9))
-  (list "sort descending"         (sort '(5 3 9 1 7) >)           '(9 7 5 3 1))
-  (list "sort with a fn"          (sort '((b 2) (a 1)) (fn (p q) (< (elt p 1) (elt q 1)))) '((a 1) (b 2)))
-  (list "sort short"              (list (sort nil <) (sort '(1) <)) '(nil (1)))
 )))
 
 ; ------------------------------------------------------------------- runner
 (set failed 0) (set i 0)
 (while (< i (length tests))
   (set one (elt tests i))
-  (if (not (equal (elt one 1) (elt one 2)))
+  (if (equal (elt one 1) (elt one 2))
+      nil
       (progn (set failed (+ failed 1))
-             (println (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2))))))
+             (princ (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2)) "\n"))))
   (set i (+ i 1)))
-(println (str (length tests) " tests, " failed " failed"))
+(princ (str (length tests) " tests, " failed " failed\n"))
 (if (> failed 0) (error failed " test(s) failed"))

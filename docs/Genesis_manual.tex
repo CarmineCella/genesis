@@ -1,0 +1,1002 @@
+% Genesis_manual.tex -- the manual of the Genesis language.
+%
+% Sections 1 to 15 are written by hand. The last section, Reference, is docs/reference.tex,
+% which docs/reference.py writes from the sources in src. Build the PDF with "make docs".
+
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{parskip}
+\usepackage{booktabs,tabularx,longtable,array}
+\usepackage{fancyvrb}
+\usepackage{upquote}
+\usepackage{xcolor}
+\usepackage[colorlinks,linkcolor=black,urlcolor=black]{hyperref}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\q}{\textquotesingle}
+\DefineVerbatimEnvironment{repl}{Verbatim}{fontsize=\small,xleftmargin=1em}
+\DefineVerbatimEnvironment{listing}{Verbatim}{fontsize=\small,xleftmargin=1em}
+
+% the Reference section: reference.tex uses these three
+\newenvironment{reference}
+  {\frenchspacing\begin{longtable}{@{}>{\raggedright\arraybackslash\ttfamily\small}p{0.34\textwidth}>{\raggedright\arraybackslash}p{0.62\textwidth}@{}}}
+  {\end{longtable}}
+\newcommand{\entry}[2]{#1 & #2 \\}
+\newcommand{\group}[1]{\addlinespace\multicolumn{2}{@{}l}{\normalfont\normalsize\textit{#1}} \\*}
+
+\title{Genesis\\[0.5ex]\large The manual of the core language}
+\author{Carmine-Emanuele Cella}
+\providecommand{\genesisversion}{unknown}   % "make docs" gives the VERSION of src/genesis.cpp
+\date{Version \genesisversion}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% ---------------------------------------------------------------------------
+\section{What Genesis is}
+
+Genesis is a small programming language in the Lisp family. Three ideas shape it, and most of
+this manual is about how to work with them:
+
+\begin{itemize}
+\item \textbf{Every number is an array.} A single number is an array of length 1, and arithmetic
+  works on whole arrays at once. Loops over samples are rarely needed.
+\item \textbf{Functions are global and self-contained.} A function sees only its own arguments and
+  the variables it sets itself. Whatever it needs must be passed to it.
+\item \textbf{Values never change.} Lists, arrays and strings are built once; a ``modification''
+  always makes a new value.
+\end{itemize}
+
+The whole language is one C++ header of about 500 lines (\code{genesis.h}), a short main program
+(\code{genesis.cpp}) and a small standard library written in Genesis itself (\code{stdlib.lisp}).
+
+\subsection*{Building and starting}
+
+\begin{listing}
+make                  builds the program genesis
+sudo make install     copies it to /usr/local/bin, and stdlib.lisp and this manual to ~/.genesis
+\end{listing}
+
+\begin{listing}
+genesis                          starts the REPL
+genesis a.lisp b.lisp            runs the files in order, then stops
+genesis stdlib.lisp a.lisp       the same, with the standard library loaded first
+\end{listing}
+
+The standard library is not loaded automatically: name it before your own files, or load it
+from the REPL. A file name is looked for in the current folder first and then in
+\code{\textasciitilde/.genesis}, which is where \code{make install} puts the library.
+
+The REPL (read, evaluate, print loop) is the interactive prompt: you type an expression, Genesis
+prints its value. The examples in this manual are one REPL session, run through the interpreter
+from the first section to the last. Lines starting with \code{>} are what you type; what follows
+is what Genesis answers. The session starts by loading the standard library, since many examples use
+its functions; \code{load} answers with the value of the last form in the file.
+
+\begin{repl}
+> (load "stdlib.lisp")
+sort
+> (+ 1 2)
+3
+> (* [1 2 3] 10)
+[10 20 30]
+> (println "hello")
+hello
+"hello"
+\end{repl}
+
+The last example shows two lines because \code{println} prints its argument and then also returns
+it, and the REPL prints every returned value. To leave the REPL press Ctrl-D.
+
+% ---------------------------------------------------------------------------
+\section{Expressions}
+
+Genesis code is made of expressions written as lists in parentheses: the first item says what to
+do, the rest are the arguments. There are no operators between values and no precedence rules;
+nesting does all the work.
+
+\begin{repl}
+> (+ 1 (* 2 3))
+7
+> (sqrt (+ (* 3 3) (* 4 4)))
+5
+\end{repl}
+
+A semicolon starts a comment that runs to the end of the line.
+
+% ---------------------------------------------------------------------------
+\section{The five kinds of value}
+
+\begin{tabularx}{\textwidth}{@{}l>{\ttfamily}lX@{}}
+\toprule
+Kind & \normalfont Written as & Notes \\
+\midrule
+number & 42 \ -0.5 \ 1e3 \ [1 2 3] & Always an array of doubles. Square brackets write several elements. \\
+string & "hello" & Text. Inside a string, \code{\textbackslash"} is a quote and \code{\textbackslash n} a new line. \\
+symbol & \q violin & A name used as a value. The quote stops Genesis from looking it up as a variable. \\
+list & \q(1 "two" three) & An ordered collection of any values, including other lists. \code{nil} is the empty list. \\
+primitive & + \ sqrt \ map & A function built into the interpreter. \\
+\bottomrule
+\end{tabularx}
+
+A quote in front of something means ``this itself, not its value''. Without it, a name is looked
+up and a list is run as a call.
+
+\begin{repl}
+> 'violin
+violin
+> '(1 2 3)
+(1 2 3)
+> (list 1 (+ 1 1) 'three)
+(1 2 three)
+> (type 42)
+number
+> (type '(1 2))
+list
+> nil
+nil
+\end{repl}
+
+Functions you define yourself are not a sixth kind: a function is simply a list that starts with
+\code{fn}, as section~\ref{sec:functions} shows.
+
+% ---------------------------------------------------------------------------
+\section{Numbers are arrays}
+
+This is the idea that most distinguishes Genesis from other Lisps. There is no separate
+``vector'' type: \code{5} and \code{[5]} are the same value.
+
+\begin{repl}
+> (length 5)
+1
+> (equal 5 [5])
+1
+\end{repl}
+
+\subsection*{Arithmetic on whole arrays}
+
+The arithmetic and mathematical functions work element by element. When one side has a single
+element, it is combined with every element of the other; this is called broadcasting. Two arrays
+of different lengths, neither of length 1, are an error.
+
+\begin{repl}
+> (+ [1 2 3] [10 20 30])
+[11 22 33]
+> (* [1 2 3] 2)
+[2 4 6]
+> (- 5)
+-5
+> (/ 1 4)
+0.25
+> (expt 2 [1 2 3 4])
+[2 4 8 16]
+> (sqrt [4 9 16])
+[2 3 4]
+> (+ [1 2 3] [1 2])
+error: +: incompatible sizes
+\end{repl}
+
+\subsection*{Making arrays}
+
+\begin{repl}
+> (range 5)
+[0 1 2 3 4]
+> (range 2 5)
+[2 3 4]
+> (range 0 1 0.25)
+[0 0.25 0.5 0.75]
+> (cat 1 2 [3 4])
+[1 2 3 4]
+> (build 5 (fn (i) (* i i)))
+[0 1 4 9 16]
+\end{repl}
+
+\code{range} counts from a start (0 if omitted) up to, but not including, an end. \code{cat} joins
+arrays end to end, and since a number is an array it is also the way to build an array from
+separate values. \code{build} calls a function for each index 0, 1, 2 and so on; it is explained in
+section~\ref{sec:applying}.
+
+\subsection*{Reducing arrays}
+
+\begin{repl}
+> (sum [1 2 3 4])
+10
+> (maximum [3 9 2])
+9
+> (minimum [3 9 2])
+2
+> (length (range 100))
+100
+\end{repl}
+
+\subsection*{Thinking in arrays}
+
+Most numeric loops disappear. The mean of the squares of the numbers 0 to 99 is one line, with no
+index and no accumulator:
+
+\begin{repl}
+> (set x (range 100))
+[0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33
+...
+> (/ (sum (* x x)) (length x))
+3283.5
+\end{repl}
+
+This style is also what makes Genesis fast: the loop over the elements runs inside the
+interpreter, in C++.
+
+% ---------------------------------------------------------------------------
+\section{True and false}
+
+Comparisons answer with numbers: 1 for true, 0 for false, element by element.
+
+\begin{repl}
+> (< 1 2)
+1
+> (< [1 5 3] 3)
+[1 0 0]
+> (= [1 2 3] [1 0 3])
+[1 0 1]
+> (/= 1 2)
+1
+\end{repl}
+
+The rule for what counts as false in a test is:
+
+\begin{itemize}
+\item \textbf{False:} \code{nil} (the empty list), an empty array, and any array that contains a zero.
+\item \textbf{True:} everything else, including every string, every symbol and every non-empty list.
+\end{itemize}
+
+\begin{repl}
+> (if 0 "true" "false")
+"false"
+> (if nil "true" "false")
+"false"
+> (if [1 0 1] "true" "false")
+"false"
+> (if [1 2 3] "true" "false")
+"true"
+> (if "" "true" "false")
+"true"
+\end{repl}
+
+A consequence worth remembering: a test on arrays, such as \code{(if (< a b) ...)}, is true only
+when it holds for every element.
+
+Because 0 is false, be careful when a list may contain zeros: \code{(if (first l) ...)} takes the
+false branch when the first element is 0. To ask whether a list is empty, use \code{null} or
+\code{length}.
+
+\begin{repl}
+> (equal [1 2 3] [1 2 3])
+1
+> (equal '(a (b)) '(a (b)))
+1
+> (not 0)
+1
+> (null nil)
+1
+> (null 0)
+0
+\end{repl}
+
+\code{equal} compares two whole values of any kind and gives a single 1 or 0, where \code{=}
+compares numbers element by element.
+
+% ---------------------------------------------------------------------------
+\section{Variables and scope}
+
+\code{set} gives a name to a value. If the name is new it is created.
+
+\begin{repl}
+> (set rate 44100)
+44100
+> (set name "flute")
+"flute"
+> (* 2 rate)
+88200
+\end{repl}
+
+Values never change, so a variable is updated by giving the name a new value. The old value is
+untouched wherever else it is used.
+
+\begin{repl}
+> (set v [1 2 3])
+[1 2 3]
+> (set w (cat v 4))
+[1 2 3 4]
+> v
+[1 2 3]
+> w
+[1 2 3 4]
+\end{repl}
+
+\subsection*{Where a name is visible}
+
+This is the rule to learn, because it differs from most languages. Genesis keeps names in two
+places:
+
+\begin{tabularx}{\textwidth}{@{}lXX@{}}
+\toprule
+ & Holds & Who can see it \\
+\midrule
+Top-level variables & Names you set outside any function & Top-level code only: every file you load and the REPL share them \\
+Global functions & Primitives and everything made with \code{defun} & Everyone, everywhere \\
+\bottomrule
+\end{tabularx}
+
+Inside a function, a name is looked up among that call's own arguments and variables, then among
+the global functions, and nowhere else. \textbf{A function cannot see a top-level variable, and it
+cannot see the variables of the function that called it.}
+
+\begin{repl}
+> (defun seconds (samples) (/ samples rate))
+seconds
+> (seconds 88200)
+error: seconds: unbound: rate
+> (defun seconds (samples rate) (/ samples rate))
+seconds
+> (seconds 88200 rate)
+2
+\end{repl}
+
+The first version fails because \code{rate} is a top-level variable; the second receives it as an
+argument. This makes every function self-contained: reading its argument list tells you
+everything it depends on.
+
+For a constant that many functions need, write a function with no arguments:
+
+\begin{repl}
+> (defun pi () (* 4 (atan 1)))
+pi
+> (pi)
+3.14159265358979
+\end{repl}
+
+% ---------------------------------------------------------------------------
+\section{Functions}\label{sec:functions}
+
+\code{defun} defines a global function: a name, a list of parameters, then one or more forms. The
+value of the last form is the result.
+
+\begin{repl}
+> (defun square (x) (* x x))
+square
+> (square 7)
+49
+> (square [1 2 3])
+[1 4 9]
+\end{repl}
+
+The second call works on an array without any change to the function: a function built from
+array operations is an array operation.
+
+Inside a function, \code{set} creates variables that belong to that call and vanish when it
+returns.
+
+\begin{repl}
+> (defun hypotenuse (a b)
+    (set a2 (square a))
+    (set b2 (square b))
+    (sqrt (+ a2 b2)))
+hypotenuse
+> (hypotenuse 3 4)
+5
+\end{repl}
+
+\subsection*{Functions are values}
+
+A function's name evaluates to the function, so you can pass it to another function, or keep it in
+a list, like any other value.
+
+\begin{repl}
+> (defun twice (f x) (f (f x)))
+twice
+> (twice square 3)
+81
+> (twice sqrt 16)
+2
+\end{repl}
+
+\code{fn} writes a function without giving it a name. It is useful for a small function used once.
+
+\begin{repl}
+> ((fn (x) (+ x 1)) 41)
+42
+> (twice (fn (x) (* x 10)) 2)
+200
+\end{repl}
+
+A function really is a list, and printing one shows it:
+
+\begin{repl}
+> square
+(fn (x) (* x x))
+> (fn (x) (+ x 1))
+(fn (x) (+ x 1))
+\end{repl}
+
+\subsection*{Local functions}
+
+Since a function is a value, \code{set} can keep one in a variable of the current call. That gives
+a helper that exists only inside the function that made it.
+
+\begin{repl}
+> (defun quarter (x)
+    (set half (fn (v) (/ v 2)))
+    (half (half x)))
+quarter
+> (quarter 8)
+2
+> (half 8)
+error: unbound: half
+\end{repl}
+
+Such a helper cannot call itself, because inside its own body the name \code{half} is not visible:
+it is a variable of \code{quarter}, not a global function. A helper that needs recursion is
+written with \code{defun}.
+
+\subsection*{Three rules}
+
+\begin{itemize}
+\item \textbf{\code{defun} is allowed only at the top level of a file, never inside another form.}
+  All functions made with \code{defun} are global, as in C. A \code{defun} written inside another
+  form is refused when the file is read, before anything runs.
+\item \textbf{A function captures nothing.} In many languages an inner function can use the
+  variables of the function around it. In Genesis it cannot: an \code{fn} sees only its own
+  parameters. Section~\ref{sec:applying} shows how to pass it what it needs.
+\item \textbf{A parameter hides a function of the same name.} Functions and variables are looked
+  up in the same way, so do not give a parameter the name of a function you call in the same body.
+  A parameter called \code{list} hides the function \code{list} inside that function.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Control flow}
+
+\begin{repl}
+> (if (< 1 2) 'smaller 'larger)
+smaller
+> (if (< 2 1) 'smaller)
+nil
+\end{repl}
+
+\code{if} takes a test, a form for true, and optionally a form for false. Without the third form
+a false test gives \code{nil}. To do several things in one branch, wrap them in \code{progn},
+which runs its forms in order and gives the value of the last.
+
+\begin{repl}
+> (if (> rate 40000) (progn (set quality 'high) (set bits 24)) (set quality 'low))
+24
+> quality
+high
+\end{repl}
+
+\code{and} and \code{or} evaluate their arguments from left to right and stop as soon as the
+answer is known. They return the deciding value itself, which makes \code{or} handy for defaults
+and \code{and} for guarding a step that would otherwise fail.
+
+\begin{repl}
+> (and 1 2 3)
+3
+> (and 1 0 3)
+0
+> (or nil 0 7)
+7
+> (set l '(4 5 6))
+(4 5 6)
+> (and (> (length l) 5) (elt l 5))
+0
+\end{repl}
+
+\subsection*{Loops}
+
+\code{while} repeats its body as long as its test is true.
+
+\begin{repl}
+> (set i 0)
+0
+> (set total 0)
+0
+> (while (< i 5)
+    (set total (+ total i))
+    (set i (+ i 1)))
+nil
+> total
+10
+\end{repl}
+
+\subsection*{Recursion}
+
+A function may call itself. When that call is the last thing the function does (a tail call),
+Genesis reuses the current call instead of nesting a new one, so such a function can run as long
+as a loop.
+
+\begin{repl}
+> (defun count-down (n) (if (> n 0) (count-down (- n 1)) 'done))
+count-down
+> (count-down 1000000)
+done
+\end{repl}
+
+When work remains to be done after the inner call returns, each level does take space. Genesis
+allows about a thousand such levels and then stops with a clean error, never a crash.
+
+\begin{repl}
+> (defun factorial (n) (if (< n 2) 1 (* n (factorial (- n 1)))))
+factorial
+> (factorial 10)
+3628800
+> (factorial 100000)
+error: factorial: recursion too deep
+\end{repl}
+
+% ---------------------------------------------------------------------------
+\section{Sequences: lists, strings and arrays}
+
+Lists, strings and arrays are all sequences, and the functions of this section work on all three.
+Positions start at 0; a negative position counts back from the end.
+
+\begin{repl}
+> (length '(a b c))
+3
+> (length "hello")
+5
+> (elt '(a b c) 0)
+a
+> (elt "hello" 1)
+"e"
+> (elt [10 20 30] -1)
+30
+> (subseq '(a b c d) 1 3)
+(b c)
+> (subseq "hello" 1)
+"ello"
+> (subseq [0 1 2 3 4 5] 0 6 2)
+[0 2 4]
+> (cat '(1 2) '(3) '(4 5))
+(1 2 3 4 5)
+> (cat "ab" "cd")
+"abcd"
+> (elt '(a b c) 7)
+error: elt: index out of range: 7
+\end{repl}
+
+\code{subseq} takes a start, an end that is not included (the end of the sequence if omitted), and
+optionally a step. \code{cat} joins any number of sequences of the same kind.
+
+\subsection*{Choosing elements by position}
+
+\code{subseq} takes elements at a regular spacing. \code{pick} takes them at any positions, given
+as an array of indices, in the order of the indices. The result is always a sequence of the same
+kind as the first argument, even for a single index.
+
+\begin{repl}
+> (pick '(a b c d) [3 0 0])
+(d a a)
+> (pick "hello" [4 0])
+"oh"
+> (pick '(a b c d) 1)
+(b)
+> (pick '(a b c d) (range 3 -1 -1))
+(d c b a)
+\end{repl}
+
+\code{where} gives the indices of the elements of an array that are not 0. Since a comparison
+answers with an array of ones and zeros, \code{where} and \code{pick} together select the
+elements for which a condition holds, with no loop:
+
+\begin{repl}
+> (where [0 3 0 -1])
+[1 3]
+> (set d [5 -2 7 -9])
+[5 -2 7 -9]
+> (> d 0)
+[1 0 1 0]
+> (pick d (where (> d 0)))
+[5 7]
+\end{repl}
+
+\subsection*{Lists as records and tables}
+
+A list can hold values of different kinds, so it serves as a record. A list of such records is a
+table.
+
+\begin{repl}
+> (set note '(violin "A4" 440 [0.1 0.2]))
+(violin "A4" 440 [0.1 0.2])
+> (first note)
+violin
+> (rest note)
+("A4" 440 [0.1 0.2])
+> (prepend 'solo note)
+(solo violin "A4" 440 [0.1 0.2])
+> (reverse '(1 2 3))
+(3 2 1)
+> (set ranges '((violin 196) (viola 131) (cello 65)))
+((violin 196) (viola 131) (cello 65))
+> (assoc 'viola ranges)
+(viola 131)
+> (elt (assoc 'cello ranges) 1)
+65
+> (assoc 'harp ranges)
+nil
+\end{repl}
+
+\code{assoc} finds the first record whose first item equals the key, or gives \code{nil}.
+
+\begin{repl}
+> (sort '(5 3 9 1) <)
+(1 3 5 9)
+> (sort ranges (fn (a b) (< (elt a 1) (elt b 1))))
+((cello 65) (viola 131) (violin 196))
+\end{repl}
+
+\code{sort} takes a list and a function that says whether its first argument should come before
+its second.
+
+Lists are for structure and for small collections. Building a long list one element at a time is
+slow, because each \code{cat} or \code{prepend} copies the list. For numbers, use arrays; to
+convert:
+
+\begin{repl}
+> (list->array '(1 2 3))
+[1 2 3]
+> (array->list [1 2 3])
+(1 2 3)
+\end{repl}
+
+% ---------------------------------------------------------------------------
+\section{Applying functions to sequences}\label{sec:applying}
+
+\code{map} calls a function on each element of a sequence and gives the list of results. Given
+several sequences it walks them together.
+
+\begin{repl}
+> (map square '(1 2 3))
+(1 4 9)
+> (map + '(1 2 3) '(10 20 30))
+(11 22 33)
+> (map length '("a" "bcd" ""))
+(1 3 0)
+\end{repl}
+
+\subsection*{Passing a value to the function}
+
+Here the second rule of section~\ref{sec:functions} matters. Suppose you want to multiply each
+element of a list by \code{k}. The natural attempt fails, because the \code{fn} cannot see
+\code{k}:
+
+\begin{repl}
+> (defun scale-all (l k) (map (fn (x) (* x k)) l))
+scale-all
+> (scale-all '(1 2 3) 10)
+error: fn: unbound: k
+\end{repl}
+
+The answer is to hand \code{k} to the function as an argument. \code{map} treats any sequence of
+length 1 as a constant and gives it to every call, in the same way that arithmetic broadcasts a
+single number:
+
+\begin{repl}
+> (defun scale-all (l k) (map (fn (x k) (* x k)) l k))
+scale-all
+> (scale-all '(1 2 3) 10)
+(10 20 30)
+> (map * '(1 2 3) 5)
+(5 10 15)
+\end{repl}
+
+To pass something that is not a single number, such as a symbol or a table, wrap it in a
+one-element list: \code{(map f l (list table))}. The same rule has a consequence to keep in mind:
+a list that happens to have exactly one element is also treated as a constant.
+
+\subsection*{\code{build} and \code{apply}}
+
+\code{build} calls a function with the indices 0, 1, 2 and so on, and collects the results: as an
+array if they are all single numbers, otherwise as a list. Extra arguments are passed along to
+every call.
+
+\begin{repl}
+> (build 4 (fn (i) (* i i)))
+[0 1 4 9]
+> (build 4 (fn (i step) (* i step)) 0.5)
+[0 0.5 1 1.5]
+> (build 3 (fn (i) (list i (* i i))))
+((0 0) (1 1) (2 4))
+\end{repl}
+
+\code{apply} calls a function with the elements of a list as its arguments.
+
+\begin{repl}
+> (apply + '(1 2 3))
+6
+> (apply maximum (list [3 9 2]))
+9
+\end{repl}
+
+% ---------------------------------------------------------------------------
+\section{Text and files}
+
+\code{str} joins the printed form of its arguments into one string. It is the way to build
+messages and file names.
+
+\begin{repl}
+> (str "take-" 3 ".wav")
+"take-3.wav"
+> (str name " at " rate " Hz")
+"flute at 44100 Hz"
+\end{repl}
+
+\code{princ} prints a value; \code{println} prints it and starts a new line. A string is printed
+without its quotes.
+
+\subsection*{Data files}
+
+\code{write-file} saves any number of values to a file, one per line, with every digit needed to
+read numbers back exactly. \code{read-file} returns the values in a file as a list, without
+evaluating them. What is written comes back equal, with one exception: a primitive such as
+\code{+} is written as \code{<+>} and comes back as a symbol.
+
+\begin{repl}
+> (write-file "notes.dat" [0.1 0.2 0.3] '(violin "A4" 440) "some text")
+"notes.dat"
+> (set saved (read-file "notes.dat"))
+([0.1 0.2 0.3] (violin "A4" 440) "some text")
+> (elt saved 1)
+(violin "A4" 440)
+\end{repl}
+
+The file is plain text in Genesis's own notation, so you can also write such files by hand:
+
+\begin{listing}
+[0.10000000000000001 0.20000000000000001 0.29999999999999999]
+(violin "A4" 440)
+"some text"
+\end{listing}
+
+\subsection*{Code files}
+
+\code{load} reads a file of Genesis code and runs it. Functions it defines are global. Variables
+it sets at its top level belong to the place where \code{load} was called: at the top level they
+are shared with the code that loaded the file. Its value is the value of the last form in the
+file.
+
+A file name is looked for in the current folder first, then in \code{\textasciitilde/.genesis}.
+Putting a library there makes it available from anywhere.
+
+% ---------------------------------------------------------------------------
+\section{Errors and help}
+
+\code{help} shows how to call something. In a signature, a name followed by \code{?} is optional
+and \code{...} means any number more. With no argument, \code{(help)} lists every form and
+function.
+
+\begin{repl}
+> (help 'subseq)
+(subseq x start end? step?)
+nil
+> (help scale-all)
+(scale-all l k)
+nil
+> (help 'if)
+(if test then else?)
+nil
+\end{repl}
+
+\code{env} answers ``what is defined here?''. It returns two lists of names: the variables of the
+place where it is called, and all the global functions. At the top level the first list holds your
+top-level variables; inside a function it holds that call's arguments and variables.
+
+\begin{repl}
+> (defun inside (a b) (set c (+ a b)) (elt (env) 0))
+inside
+> (inside 1 2)
+(a b c)
+> (length (elt (env) 1))
+71
+\end{repl}
+
+When something goes wrong Genesis stops the current expression and says what happened, on the
+standard error stream. In a file, the message also carries the file name and the line where the
+failing top-level form begins.
+
+\begin{repl}
+> (+ 1 "a")
+error: +: expected a number, got "a"
+> (elt '(1 2) 5)
+error: elt: index out of range: 5
+> (floor 1 2)
+error: floor: expected (floor x)
+> (nosuch 1)
+error: unbound: nosuch
+> (if)
+error: expected (if test then else?)
+\end{repl}
+
+Inside functions the message is prefixed with the function that was running and, when a primitive
+raised the error, the primitive:
+
+\begin{repl}
+> (defun describe (x) (+ x " Hz"))
+describe
+> (describe 440)
+error: describe > +: expected a number, got " Hz"
+\end{repl}
+
+Your own code raises an error with \code{error}, whose arguments are joined like those of
+\code{str}:
+
+\begin{repl}
+> (defun check-pitch (p) (if (< p 0) (error "bad pitch: " p) p))
+check-pitch
+> (check-pitch 60)
+60
+> (check-pitch -1)
+error: check-pitch > error: bad pitch: -1
+\end{repl}
+
+An error cannot be caught from Genesis code: it always returns to the REPL, or ends the program
+when running files.
+
+% ---------------------------------------------------------------------------
+\section{Two worked examples}
+
+\subsection*{A tone, measured}
+
+A sine tone is a formula applied to an array of time points. \code{mtof} converts a MIDI note
+number to a frequency; because it is built from array operations, it converts a whole chord as
+well.
+
+\begin{repl}
+> (defun mtof (m) (* 440 (expt 2 (/ (- m 69) 12))))
+mtof
+> (mtof 69)
+440
+> (mtof [60 64 67])
+[261.625565300599 329.62755691287 391.995435981749]
+> (defun sine (freq dur rate)
+    (sin (* 2 (pi) freq (/ (range (* dur rate)) rate))))
+sine
+> (set tone (sine 440 0.5 44100))
+[0 0.0626483241787437 0.125050523694528 0.186961440827253 0.248137847943738 0.3083394030591 
+...
+> (length tone)
+22050
+> (defun rms (x) (sqrt (/ (sum (* x x)) (length x))))
+rms
+> (rms tone)
+0.707106781186544
+\end{repl}
+
+The REPL shows only the first 100 elements of a long array, and this manual cuts long lines, which
+is why the tone itself ends with \code{...} here. A linear fade-in is one more array expression:
+
+\begin{repl}
+> (defun fade-in (x) (* x (/ (range (length x)) (length x))))
+fade-in
+> (rms (fade-in tone))
+0.408248130220123
+> (maximum (abs (fade-in tone)))
+0.998859876797765
+\end{repl}
+
+\subsection*{A small sample database}
+
+Each record is a list: instrument, pitch name, frequency, file. The table is a list of records.
+
+\begin{repl}
+> (set db '((violin "A4" 440    "vn-a4.wav")
+            (flute  "C5" 523.25 "fl-c5.wav")
+            (violin "E5" 659.26 "vn-e5.wav")
+            (cello  "C2" 65.41  "vc-c2.wav")))
+((violin "A4" 440 "vn-a4.wav") (flute "C5" 523.25 "fl-c5.wav") (violin "E5" 659.26 "vn-e5.wa
+...
+> (defun instrument (r) (elt r 0))
+instrument
+> (defun frequency (r) (elt r 2))
+frequency
+> (defun file (r) (elt r 3))
+file
+\end{repl}
+
+Small named functions for the fields keep the rest of the code readable. Selecting the records of
+one instrument takes three steps: \code{map} asks each record whether it matches, which gives a
+list of ones and zeros; \code{where} turns that into the positions of the ones; \code{pick} takes
+the records at those positions. The name is wrapped in a list so that \code{map} hands it to
+every call.
+
+\begin{repl}
+> (defun by-instrument (db name)
+    (set match (map (fn (r name) (equal (instrument r) name)) db (list name)))
+    (pick db (where (list->array match))))
+by-instrument
+> (map file (by-instrument db 'violin))
+("vn-a4.wav" "vn-e5.wav")
+> (map file (sort db (fn (a b) (< (frequency a) (frequency b)))))
+("vc-c2.wav" "vn-a4.wav" "fl-c5.wav" "vn-e5.wav")
+> (set freqs (list->array (map frequency db)))
+[440 523.25 659.26 65.41]
+> (/ (maximum freqs) (minimum freqs))
+10.0788870203333
+\end{repl}
+
+Saving the table with one record per line uses \code{apply}, because \code{write-file} takes the
+values as separate arguments. Reading it back gives an equal table.
+
+\begin{repl}
+> (apply write-file "db.dat" db)
+"db.dat"
+> (equal (read-file "db.dat") db)
+1
+\end{repl}
+
+% ---------------------------------------------------------------------------
+\section{If you come from Scheme or Common Lisp}
+
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.38\textwidth}X@{}}
+\toprule
+You might expect & In Genesis \\
+\midrule
+A lambda can use the variables around it & \code{fn} captures nothing. Pass values as arguments; \code{map} and \code{build} forward them. \\
+Global variables are visible in functions & Only functions are global. Pass the value, or define a function of no arguments. \\
+\code{define} or \code{defun} anywhere & \code{defun} only at the top level of a file. \\
+\code{\#t} and \code{\#f}, or \code{t} and \code{nil} & 1 and 0. False is \code{nil}, an empty array, or an array containing a zero. \\
+\code{\#\q f} and \code{funcall} (Common Lisp) & Not needed: a name is its function, and \code{(f x)} works when \code{f} is a variable. \\
+A parameter may be called \code{list} & It would hide the function \code{list} inside that body. \\
+\code{cons}, \code{car}, \code{cdr} walking down a list & Lists are immutable vectors. Use \code{elt} and \code{length} in a loop, or \code{map}. \\
+\code{set!} or \code{setf} changing a structure & Nothing can be changed in place. Build a new value. \\
+Numbers and vectors are different things & A number is an array of length 1. \\
+Deep recursion is fine & Tail calls are free; other recursion stops at about a thousand levels. \\
+\bottomrule
+\end{tabularx}
+
+% ---------------------------------------------------------------------------
+\section{Using Genesis from C++}
+
+The interpreter is a header, and everything in it is in the namespace \code{genesis}. A host
+program needs four lines:
+
+\begin{listing}
+#include "genesis.h"
+
+genesis::Frame env;                        // the top-level variables
+genesis::init(env);                        // creates the functions
+genesis::load("stdlib.lisp", env);         // optional: the standard library
+genesis::load("my-file.lisp", env);        // or: genesis::repl(env);
+\end{listing}
+
+\code{load} throws a \code{std::exception} carrying the error message. A new primitive is one
+entry in the table \code{prims} in section 5 of the header: its name, its signature, and a
+function that receives the evaluated arguments. A comment starting with three slashes on the same
+line is the text that appears for it in the Reference section of this manual.
+
+Genesis counts nested evaluations and stops with ``recursion too deep'' at 1000, which needs less
+than 1 MB of C++ stack. Where the stack is larger, compile with for example
+\code{-DMAX\_DEPTH=8000} to allow deeper recursion; on a thread with a smaller stack, set it
+lower.
+
+Each \code{Frame} given to \code{init} is a separate interpreter with its own functions and
+variables. One interpreter must be used by one thread at a time; different interpreters may run
+in different threads at once.
+
+% ---------------------------------------------------------------------------
+\section{Reference}
+
+This section is written by \code{docs/reference.py} from the files in \code{src}: the tables
+of the C++ headers, and the definitions in the Genesis files. It therefore lists exactly the
+forms and functions that exist. Those defined in \code{stdlib.lisp} are written in Genesis, are
+a good place to read real Genesis code, and exist only after that file has been loaded.
+
+A special form does not evaluate all its arguments first, which is what lets \code{if} skip a
+branch. Special forms are not values and cannot be passed to functions. In a signature, a name
+followed by \code{?} is optional and \code{...} means any number more.
+
+\input{reference}
+
+\end{document}
