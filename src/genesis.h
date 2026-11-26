@@ -1,0 +1,461 @@
+// genesis.h
+//
+
+#ifndef GENESIS_H
+#define GENESIS_H
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <valarray>
+#include <variant>
+#include <vector>
+
+// ------------------------------------------------------------------- 1. AST
+struct Val;
+struct Frame;
+using List = std::vector<Val>;
+using Ptr = std::shared_ptr<const List>;
+using Array = std::valarray<double>;
+using Num = std::shared_ptr<const Array>;
+struct Sym { std::string n; bool operator==(const Sym& o) const { return n == o.n; } };
+struct Prim {  // sig: "x" required, "x?" optional, "..." any number more; lo and hi are worked out from it by init
+    const char *name, *sig; Val (*f)(List&, Frame&); int lo = 0, hi = 0;  // f gets the arguments and the calling frame
+    bool operator==(const Prim& o) const { return f == o.f; }
+};
+struct Val { std::variant<Ptr, Num, std::string, Sym, Prim> v; };  // null Ptr = nil = empty list
+struct Frame {                    // a set of variables: one function call's, the top level's, or the global functions
+    std::map<std::string, Val> m;
+    Frame* up = nullptr;          // the frame of the global functions (set by init); null in that frame itself
+};
+
+// ------------------------------------------------------ 2. helper functions
+#ifndef MAX_DEPTH
+#define MAX_DEPTH 4000  // nested eval/read/print calls allowed; lower it for sanitizer builds
+#endif
+inline const size_t LIMIT = 1 << 27;      // elements per array: 1 GB of doubles
+inline std::vector<const List*> dead;     // lists waiting to be freed
+inline int depth = 0;
+inline const std::string* fun = nullptr;  // user function being run, for error messages
+inline const char* prim = nullptr;        // primitive being run, for error messages
+inline const std::string FN = "fn";
+
+[[noreturn]] inline void fail(const std::string& m) {  // prefixes "function > primitive: "
+    std::string w = fun ? *fun : "";
+    if (prim) w += (w.empty() ? "" : " > ") + std::string(prim);
+    throw std::runtime_error(w.empty() ? m : w + ": " + m);
+}
+struct Guard {  // one per eval/read/print/load call: counts depth, restores the function name
+    const std::string* saved = fun;
+    Guard() { if (++depth > MAX_DEPTH) { depth--; fail("recursion too deep"); } }
+    ~Guard() { depth--; fun = saved; }
+};
+inline void drop(const List* p) {  // frees a list without recursing: its sub-lists queue up instead
+    static bool busy = false;
+    dead.push_back(p);
+    if (busy) return;
+    busy = true;
+    while (!dead.empty()) { const List* l = dead.back(); dead.pop_back(); delete l; }
+    busy = false;
+}
+inline Val mk(List l) { return l.empty() ? Val{} : Val{Ptr(new List(std::move(l)), drop)}; }
+inline Val vec(Array a) { return Val{std::make_shared<const Array>(std::move(a))}; }
+inline Val num(double d) { return vec(Array(d, 1)); }
+template <class T> bool is(const Val& x) { return std::holds_alternative<T>(x.v); }
+inline bool truthy(const Val& x) {
+    if (auto p = std::get_if<Ptr>(&x.v)) return bool(*p);
+    if (auto a = std::get_if<Num>(&x.v)) { for (double d : **a) if (d == 0) return false; return (*a)->size() > 0; }
+    return true;
+}
+inline void print(const Val& x, std::ostream& o, bool raw = false, bool full = false) {  // raw: a string as it is; full: all elements, exact digits
+    Guard g;
+    auto number = [&](double d) { char b[32]; snprintf(b, sizeof b, full ? "%.17g" : "%.15g", d); o << b; };
+    if (auto p = std::get_if<Ptr>(&x.v)) {
+        if (!*p) { o << "nil"; return; }
+        o << '(';
+        for (size_t i = 0; i < (*p)->size(); i++) { if (i) o << ' '; print((**p)[i], o, false, full); }
+        o << ')';
+    } else if (auto a = std::get_if<Num>(&x.v)) {
+        const Array& v = **a;
+        if (v.size() == 1) return number(v[0]);
+        o << '[';
+        for (size_t i = 0; i < v.size() && (full || i < 100); i++) { if (i) o << ' '; number(v[i]); }
+        o << (!full && v.size() > 100 ? " ...]" : "]");
+    } else if (auto s = std::get_if<std::string>(&x.v)) {
+        if (raw) { o << *s; return; }
+        o << '"';
+        for (char c : *s) { if (c == '\n') o << "\\n"; else o << (c == '"' || c == '\\' ? "\\" : "") << c; }
+        o << '"';
+    }
+    else if (auto y = std::get_if<Sym>(&x.v)) o << y->n;
+    else o << '<' << std::get<Prim>(x.v).name << '>';
+}
+inline std::string text(const List& a) { std::ostringstream o; for (auto& x : a) print(x, o, true); return o.str(); }  // the values joined, as princ shows them
+inline std::string show(const Val& x) { std::ostringstream o; print(x, o); return o.str(); }
+
+// typed access: every type error in the language comes from these functions
+template <class T> const T& as(const Val& x, const char* what) {
+    if (auto p = std::get_if<T>(&x.v)) return *p;
+    fail(std::string("expected ") + what + ", got " + show(x));
+}
+inline const Array& arr(const Val& x) { return *as<Num>(x, "a number"); }
+inline double scalar(const Val& x) { if (arr(x).size() != 1) fail("expected a scalar, got " + show(x)); return arr(x)[0]; }
+inline const std::string& str(const Val& x) { return as<std::string>(x, "a string"); }
+inline const std::string& sym(const Val& x) { return as<Sym>(x, "a symbol").n; }
+inline const List& lst(const Val& x) { static const List e; auto& p = as<Ptr>(x, "a list"); return p ? *p : e; }
+inline const Val& arg(const List& a, size_t i) {
+    if (i >= a.size()) fail("missing argument " + std::to_string(i + 1));
+    return a[i];
+}
+inline size_t length(const Val& x) { return is<Ptr>(x) ? lst(x).size() : is<std::string>(x) ? str(x).size() : arr(x).size(); }
+inline size_t index(const Val& x, size_t limit, size_t wrap = 0) {  // an integer in [0, limit); -k counts back from wrap; NaN fails
+    double d = scalar(x);
+    if (d < 0) d += double(wrap);
+    if (!(d >= 0 && d < double(limit) && std::trunc(d) == d)) fail("index out of range: " + show(x));
+    return size_t(d);
+}
+inline bool same(const Val& a, const Val& b) {  // structural equality; primitives by identity
+    Guard g;
+    if (a.v.index() != b.v.index()) return false;
+    if (is<Num>(a)) { const Array &x = arr(a), &y = arr(b); return x.size() == y.size() && (x.size() == 0 || (x == y).min()); }
+    if (is<Ptr>(a)) { const List &x = lst(a), &y = lst(b); return x.size() == y.size() && std::equal(x.begin(), x.end(), y.begin(), same); }
+    return a.v == b.v;
+}
+
+// ------------------------------------------------------------- 3. scan/read
+inline std::string scan(std::istream& in) {  // the next token, "" at end of input; a string token keeps its opening "
+    std::string tok;
+    for (int c = in.get(); c != EOF; c = in.get()) {
+        if (!isspace(c) && !(c && strchr("\";()[]'", c))) { tok += char(c); continue; }
+        if (!tok.empty()) { in.unget(); return tok; }  // the delimiter is the next token: leave it
+        if (isspace(c)) continue;
+        if (c == ';') { while ((c = in.get()) != EOF && c != '\n') {} continue; }
+        if (c != '"') return std::string(1, c);
+        for (c = in.get(); c != '"'; c = in.get()) {
+            if (c == EOF) fail("unterminated string");
+            if (c == '\\') { c = in.get(); if (c == 'n') c = '\n'; }
+            tok += char(c);
+        }
+        return '"' + tok;
+    }
+    return tok;
+}
+inline Val read(std::istream& in, const std::string& t, bool toplevel = true) {  // the datum that starts with token t
+    Guard g;
+    if (t.empty()) fail("unexpected end of input");
+    if (t == "(") {
+        List l;
+        for (std::string u = scan(in); u != ")"; u = scan(in)) l.push_back(read(in, u, false));
+        if (!toplevel && !l.empty() && is<Sym>(l[0]) && sym(l[0]) == "defun") fail("defun inside another form");
+        return mk(std::move(l));
+    }
+    if (t == "[") {  // array literal: scalars only
+        std::vector<double> v;
+        for (std::string u = scan(in); u != "]"; u = scan(in)) v.push_back(scalar(read(in, u, false)));
+        return vec(Array(v.data(), v.size()));
+    }
+    if (t == ")" || t == "]") fail("unexpected " + t);
+    if (t == "'") return mk(List{Val{Sym{"quote"}}, read(in, scan(in), false)});
+    if (t[0] == '"') return Val{t.substr(1)};
+    char* end;
+    double d = strtod(t.c_str(), &end);
+    if (*end == 0) return num(d);
+    return t == "nil" ? Val{} : Val{Sym{t}};
+}
+
+// ------------------------------------------------------------------ 4. eval
+inline Frame& globals(Frame& e) { return e.up ? *e.up : e; }
+inline Frame bind(const Val& f, List& args, Frame* g) {  // f is (fn (params) body...); g is the global frame
+    if (!is<Ptr>(f) || lst(f).size() < 2 || !is<Sym>(lst(f)[0]) || sym(lst(f)[0]) != "fn")
+        fail("not a function: " + show(f));
+    const List& ps = lst(lst(f)[1]);
+    if (ps.size() != args.size()) fail("wrong number of arguments, expected " + show(lst(f)[1]));
+    Frame fr;
+    fr.up = g;
+    for (size_t i = 0; i < ps.size(); i++) fr.m[sym(ps[i])] = args[i];
+    return fr;
+}
+inline Val run(const Prim& p, List& args, Frame& e) {  // a primitive call: arity checked here, named for errors
+    prim = p.name;
+    if (args.size() < size_t(p.lo) || (p.hi >= 0 && args.size() > size_t(p.hi)))
+        fail(std::string("expected (") + p.name + (*p.sig ? " " : "") + p.sig + ")");
+    Val r = p.f(args, e);
+    prim = nullptr;
+    return r;
+}
+inline Val eval(Val x, Frame* env) {
+    static const std::string none;
+    Guard guard;
+    Frame* g = &globals(*env);  // the functions
+    Frame local;                // becomes the frame after a tail call
+    for (;;) {                  // each "continue" is a tail call: the loop replaces C++ recursion
+        if (auto s = std::get_if<Sym>(&x.v)) {  // a local variable, else a global function
+            auto it = env->m.find(s->n);
+            if (it != env->m.end()) return it->second;
+            it = g->m.find(s->n);
+            if (it == g->m.end()) fail("unbound: " + s->n);
+            return it->second;
+        }
+        if (!is<Ptr>(x) || !std::get<Ptr>(x.v)) return x;  // numbers, strings, primitives, nil
+        Ptr keep = std::get<Ptr>(x.v);                     // keeps this form alive while x moves on
+        const List& l = *keep;
+        const std::string& h = is<Sym>(l[0]) ? sym(l[0]) : none;
+
+        if (h == "quote") return arg(l, 1);
+        if (h == "fn") return x;
+        if (h == "if") {
+            if (truthy(eval(arg(l, 1), env))) x = arg(l, 2);
+            else if (l.size() > 3) x = l[3];
+            else return Val{};
+            continue;
+        }
+        if (h == "progn") {
+            if (l.size() == 1) return Val{};
+            for (size_t i = 1; i + 1 < l.size(); i++) eval(l[i], env);
+            x = l.back();
+            continue;
+        }
+        if (h == "while") {
+            while (truthy(eval(arg(l, 1), env))) for (size_t i = 2; i < l.size(); i++) eval(l[i], env);
+            return Val{};
+        }
+        if (h == "set") return env->m[sym(arg(l, 1))] = eval(arg(l, 2), env);
+        if (h == "defun") {  // (defun name (params) body...) stores (fn (params) body...) in the global frame
+            auto old = g->m.find(sym(arg(l, 1)));
+            if (old != g->m.end() && !is<Ptr>(old->second)) fail("cannot redefine " + sym(l[1]));
+            for (auto& p : lst(arg(l, 2))) sym(p);  // parameters must be symbols
+            List f{Val{Sym{"fn"}}};
+            f.insert(f.end(), l.begin() + 2, l.end());
+            g->m[sym(l[1])] = mk(f);
+            return l[1];
+        }
+        if (h == "and" || h == "or") {  // stop at the first value that decides the result; the last one is a tail call
+            if (l.size() == 1) return num(h == "and");
+            for (size_t i = 1; i + 1 < l.size(); i++) { Val v = eval(l[i], env); if (truthy(v) != (h == "and")) return v; }
+            x = l.back();
+            continue;
+        }
+
+        Val f = eval(l[0], env);  // an ordinary call: the head is an expression like any other
+        List args;
+        for (size_t i = 1; i < l.size(); i++) args.push_back(eval(l[i], env));
+        if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args, *env);
+        auto name = g->m.find(h);
+        fun = name == g->m.end() ? &FN : &name->first;
+        local = bind(f, args, g);  // tail call: replace the frame and loop
+        env = &local;
+        const List& b = lst(f);
+        if (b.size() < 3) return Val{};
+        for (size_t i = 2; i + 1 < b.size(); i++) eval(b[i], env);
+        x = b.back();
+    }
+}
+inline Val call(const Val& f, List& args, Frame& e) {  // f applied to evaluated arguments: used by apply, map and build
+    if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args, e);
+    Guard guard;
+    const char* saved = prim;
+    fun = &FN; prim = nullptr;
+    Frame fr = bind(f, args, &globals(e));
+    Val r;
+    for (size_t i = 2; i < lst(f).size(); i++) r = eval(lst(f)[i], &fr);
+    prim = saved;
+    return r;
+}
+
+// ------------------------------------------------------------ 5. primitives
+inline Val load(const std::string& name, Frame& env);
+inline std::ifstream source(const std::string& name) {  // a file to read: the current folder first, then ~/.genesis
+    std::ifstream in(name);
+    if (!in && getenv("HOME")) { in.clear(); in.open(std::string(getenv("HOME")) + "/.genesis/" + name); }
+    if (!in) fail("cannot open " + name);
+    return in;
+}
+inline Val readfile(List& a, Frame&) {  // (read-file "file"): the list of the forms in the file, not evaluated
+    std::ifstream in = source(str(a[0]));
+    List l;
+    for (std::string t; !(t = scan(in)).empty();) l.push_back(read(in, t));
+    return mk(std::move(l));
+}
+inline Val writefile(List& a, Frame&) {  // (write-file "file" x ...): each value on a line, in a form that read-file gives back
+    std::ofstream out(str(a[0]));
+    for (size_t i = 1; i < a.size(); i++) { print(a[i], out, false, true); out << '\n'; }
+    out.close();
+    if (!out) fail("cannot write " + str(a[0]));
+    return a[0];
+}
+
+// the array library (from Vuza): every operator broadcasts a scalar against an array
+template <class Op, class R> R broadcast(const Array& x, const Array& y) {
+    if (x.size() == y.size()) return Op()(x, y);
+    if (x.size() == 1) return Op()(x[0], y);
+    if (y.size() == 1) return Op()(x, y[0]);
+    fail("incompatible sizes");
+}
+template <class Op, int Unit> Val arith(List& a, Frame&) {  // (+ a b c ...); (- x) is (- Unit x): 0 for + -, 1 for * /
+    if (a.size() == 1) return vec(broadcast<Op, Array>(Array(double(Unit), 1), arr(a[0])));
+    Array r = broadcast<Op, Array>(arr(a[0]), arr(a[1]));
+    for (size_t i = 2; i < a.size(); i++) r = broadcast<Op, Array>(r, arr(a[i]));
+    return vec(std::move(r));
+}
+template <class Op> Val compare(List& a, Frame&) {  // elementwise, 1 or 0
+    std::valarray<bool> mask = broadcast<Op, std::valarray<bool>>(arr(a[0]), arr(a[1]));
+    Array r(0.0, mask.size());
+    r[mask] = 1.0;
+    return vec(std::move(r));
+}
+template <double (*F)(double)> Val unary(List& a, Frame&) { return vec(Array(arr(a[0]).apply(F))); }
+struct Pow { template <class X, class Y> Array operator()(const X& x, const Y& y) const { return std::pow(x, y); } };
+inline Val range(List& a, Frame&) {  // (range start? end step?), end excluded
+    double start = a.size() > 1 ? scalar(a[0]) : 0, end = scalar(a[a.size() > 1]), step = a.size() > 2 ? scalar(a[2]) : 1;
+    double n = std::ceil((end - start) / step);
+    if (!std::isfinite(step) || !(n <= double(LIMIT))) fail("invalid range");  // n is nan or inf for a zero step or infinite bounds
+    Array r(size_t(std::max(n, 0.0)));
+    for (size_t k = 0; k < r.size(); k++) r[k] = std::fma(double(k), step, start);
+    return vec(std::move(r));
+}
+inline Val build(List& a, Frame& e) {  // (build n f extra...): (f i extra...) for i below n; an array if all are scalars, else a list
+    List r(index(a[0], LIMIT + 1));
+    for (size_t i = 0; i < r.size(); i++) { List args(a.begin() + 1, a.end()); args[0] = num(double(i)); r[i] = call(a[1], args, e); }
+    if (!std::all_of(r.begin(), r.end(), [](const Val& x) { return is<Num>(x) && arr(x).size() == 1; })) return mk(std::move(r));
+    Array x(r.size());
+    for (size_t i = 0; i < r.size(); i++) x[i] = arr(r[i])[0];
+    return vec(std::move(x));
+}
+inline Val item(const Val& x, size_t i) {  // element i of a list, a string or an array
+    if (is<Ptr>(x)) return lst(x)[i];
+    if (is<std::string>(x)) return Val{std::string(1, str(x)[i])};
+    return num(arr(x)[i]);
+}
+inline Val mapcar(List& a, Frame& e) {  // (map f seq ...): f on the first elements, then the second ..., until the shortest ends;
+    size_t n = 1;                        // a sequence of length 1 is used at every step, as in array arithmetic
+    bool any = false;
+    for (size_t k = 1; k < a.size(); k++) if (size_t m = length(a[k]); m != 1) { n = any ? std::min(n, m) : m; any = true; }
+    List r(n);
+    for (size_t i = 0; i < n; i++) {
+        List args;
+        for (size_t k = 1; k < a.size(); k++) args.push_back(item(a[k], length(a[k]) == 1 ? 0 : i));
+        r[i] = call(a[0], args, e);
+    }
+    return mk(std::move(r));
+}
+inline Val slice(List& a, Frame&) {  // (subseq x start end? step?), end excluded: arrays, lists, strings
+    size_t n = length(a[0]), s = index(a[1], n + 1, n), e = a.size() > 2 ? index(a[2], n + 1, n) : n, step = a.size() == 4 ? index(a[3], n + 1) : 1;
+    if (e < s || step == 0) fail("invalid range");
+    if (is<Num>(a[0])) return vec(Array(arr(a[0])[std::slice(s, (e - s + step - 1) / step, step)]));
+    List l; std::string t;
+    for (size_t i = s; i < e; i += step) is<Ptr>(a[0]) ? l.push_back(lst(a[0])[i]) : t.push_back(str(a[0])[i]);
+    return is<Ptr>(a[0]) ? mk(std::move(l)) : Val{t};
+}
+inline Val cat(List& a, Frame&) {  // (cat x ...): all arrays, all lists or all strings
+    if (is<std::string>(a[0])) { std::string r; for (auto& x : a) r += str(x); return Val{r}; }
+    if (is<Ptr>(a[0])) { List r; for (auto& x : a) r.insert(r.end(), lst(x).begin(), lst(x).end()); return mk(std::move(r)); }
+    std::vector<double> v;
+    for (auto& x : a) v.insert(v.end(), std::begin(arr(x)), std::end(arr(x)));
+    return vec(Array(v.data(), v.size()));
+}
+inline Val ref(List& a, Frame&) {  // (elt x i): an element of an array, a list or a string; -1 is the last
+    return item(a[0], index(a[1], length(a[0]), length(a[0])));
+}
+inline Val array2list(List& a, Frame&) { List r; for (double d : arr(a[0])) r.push_back(num(d)); return mk(std::move(r)); }
+inline Val list2array(List& a, Frame&) {  // the list must hold scalars
+    std::vector<double> v;
+    for (auto& x : lst(a[0])) v.push_back(scalar(x));
+    return vec(Array(v.data(), v.size()));
+}
+inline const Array& some(const Val& x) { if (!arr(x).size()) fail("empty array"); return arr(x); }
+
+// the table: name in the language, signature, C++ function
+#define P(name, sig, ...) Prim{name, sig, [](List& a, Frame& e) -> Val { (void)a; (void)e; __VA_ARGS__ }}
+#define U(name, f) Prim{name, "x", unary<f>}
+#define C(name, op) Prim{name, "x y", compare<op>}
+inline Prim prims[] = {
+    Prim{"+", "x ...", arith<std::plus<>, 0>}, Prim{"-", "x ...", arith<std::minus<>, 0>},
+    Prim{"*", "x ...", arith<std::multiplies<>, 1>}, Prim{"/", "x ...", arith<std::divides<>, 1>}, Prim{"expt", "x y", arith<Pow, 1>},
+    C("<", std::less<>), C("<=", std::less_equal<>), C("=", std::equal_to<>),
+    C(">", std::greater<>), C(">=", std::greater_equal<>), C("/=", std::not_equal_to<>),
+    U("abs", std::fabs), U("sqrt", std::sqrt), U("exp", std::exp), U("log", std::log), U("floor", std::floor),
+    U("sin", std::sin), U("cos", std::cos), U("tan", std::tan), U("atan", std::atan),
+    Prim{"range", "start? end step?", range}, Prim{"build", "n f ...", build}, Prim{"map", "f seq ...", mapcar},
+    Prim{"subseq", "x start end? step?", slice}, Prim{"cat", "x ...", cat}, Prim{"elt", "x i", ref}, Prim{"array->list", "x", array2list}, Prim{"list->array", "l", list2array},
+    P("sum", "x", return num(arr(a[0]).size() ? arr(a[0]).sum() : 0);),
+    P("maximum", "x", return num(some(a[0]).max());),
+    P("minimum", "x", return num(some(a[0]).min());),
+    P("length", "x", return num(double(length(a[0])));),
+    P("list", "...", return mk(a);),
+    P("equal", "a b", return num(same(a[0], a[1]));),
+    P("type", "x", static const char* n[] = {"list", "number", "string", "symbol", "primitive"};
+                   return Val{Sym{n[a[0].v.index()]}};),
+    P("apply", "f ... list", List r(a.begin() + 1, a.end() - 1);  // (apply f x y list) is (f x y and the elements of list)
+                             r.insert(r.end(), lst(a.back()).begin(), lst(a.back()).end()); return call(a[0], r, e);),
+    P("str", "...", return Val{text(a)};),
+    P("error", "...", fail(text(a));),
+    Prim{"read-file", "file", readfile}, Prim{"write-file", "file ...", writefile},
+    P("princ", "x", print(a[0], std::cout, true); return a[0];),
+    P("load", "file", return load(str(a[0]), e);),  // the file's forms run in the calling frame
+    P("help", "name?", for (auto& [k, v] : globals(e).m) if (a.empty() || (is<Sym>(a[0]) && sym(a[0]) == k)) {  // call templates, from the declarations
+                           std::cout << '(' << k;
+                           if (auto p = std::get_if<Prim>(&v.v)) std::cout << (*p->sig ? " " : "") << p->sig;
+                           else for (auto& q : lst(lst(v)[1])) std::cout << ' ' << sym(q);
+                           std::cout << ")\n"; }
+                       return Val{};),
+};
+#undef P
+#undef U
+#undef C
+
+// ------------------------------------------------------------- 6. interface
+inline void init(Frame& env) {  // makes env a top level: gives it the global functions
+    static Frame g;             // the functions: the primitives now, the defuns later
+    for (auto& p : prims) {     // arity comes from the signature
+        std::istringstream in(p.sig);
+        p.lo = p.hi = 0;
+        for (std::string t; in >> t;) { if (t == "...") p.hi = -1; else { p.lo += t.back() != '?'; if (p.hi >= 0) p.hi++; } }
+        g.m[p.name] = Val{p};
+    }
+    env.up = &g;
+}
+inline Val load(const std::string& name, Frame& env) {  // read and evaluate every form of a file in env; the last value
+    Guard guard;
+    std::ifstream in = source(name);
+    fun = nullptr;
+    Val v;
+    std::streamoff at = 0;  // where the current form starts, for the line number of an error
+    try {
+        for (std::string t; !(t = scan(in)).empty();) { at = in.tellg(); prim = nullptr; v = eval(read(in, t), &env); }
+    } catch (std::exception& e) {  // the reader keeps no line count: count the newlines before the form
+        in.clear(); in.seekg(0);
+        int line = 1;
+        for (char c; (at < 0 || at-- > 0) && in.get(c);) line += c == '\n';
+        prim = nullptr;
+        throw std::runtime_error(name + ":" + std::to_string(line) + ": " + e.what());
+    }
+    return v;
+}
+inline void repl(Frame& env) {  // print (eval (read))
+    for (;;) {
+        std::cout << "> " << std::flush;
+        try {
+            std::string t = scan(std::cin);
+            if (t.empty()) break;
+            print(eval(read(std::cin, t), &env), std::cout);
+            std::cout << '\n';
+        } catch (std::exception& e) {
+            std::cout << "error: " << e.what() << '\n';
+            prim = nullptr; fun = nullptr;
+            std::cin.ignore(1 << 30, '\n');  // after an error the rest of the line is dropped
+        }
+    }
+}
+
+#endif // GENESIS_H
+
+// eof
