@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """reference.py -- writes the Reference section of the Genesis manual from the sources.
 
-    python3 docs/reference.py src/*.h src/*.lisp > docs/reference.tex
+    python3 docs/reference.py src/*.h src/*.gen > docs/reference.tex
 
-In a Genesis file (.lisp) it reads every defun name (params) ... that starts a line; the text
-of the entry is the comment that starts with three semicolons on that line.
+In a Genesis file (.gen) it reads every def name (params) ... that starts a line; the text
+of the entry is the comment that starts with three hash signs on that line.
 
 In a C++ header it reads two kinds of table entry:
 
@@ -25,7 +25,7 @@ from pathlib import Path
 STRING = r'"((?:[^"\\]|\\.)*)"'
 FORM = re.compile(r'\{\s*' + STRING + r'\s*,\s*' + STRING + r'\s*\}')
 FORM_TABLE = re.compile(r'\bForm\s+\w+\s*\[\s*\]\s*=')
-DEFUN = re.compile(r'^defun\s+(\S+)\s+\(([^()]*)\)')
+DEFUN = re.compile(r'^def\s+(\S+)\s+\(([^()]*)\)')
 MACRO = re.compile(r'#define\s+(\w+)\(\s*name\b[^)]*\)\s+Prim\{\s*name\s*,\s*(?:' + STRING + r'|(\w+))')
 
 
@@ -59,7 +59,7 @@ def defuns(path):
     """The functions of one Genesis file, in order: dicts with kind, name, sig, text, group."""
     out = []
     for line in path.read_text().splitlines():
-        source, _, doc = line.partition(';;;')
+        source, _, doc = line.partition('###')
         group, doc = group_of(doc.strip())
         if m := DEFUN.match(source):
             out.append(dict(kind='function', name=m.group(1), sig=' '.join(m.group(2).split()), text=doc, group=group))

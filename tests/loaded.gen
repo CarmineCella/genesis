@@ -1,0 +1,5 @@
+# loaded.gen -- a file that core_test.gen loads: a function, a variable, and a last value.
+
+def loaded-function (x) (* x 3)
+set loaded-variable 7
+quote last-value

@@ -52,21 +52,21 @@ this manual is about how to work with them:
   always makes a new value.
 \end{itemize}
 
-The whole language is one C++ header of about 500 lines (\code{genesis.h}), a short main program
-(\code{genesis.cpp}) and a small standard library written in Genesis itself (\code{stdlib.lisp}).
+The whole language is one C++ header of about 550 lines (\code{genesis.h}), a short main program
+(\code{genesis.cpp}) and a small standard library written in Genesis itself (\code{stdlib.gen}).
 
 \subsection*{Building and starting}
 
 \begin{listing}
 make                  builds the program genesis
-sudo make install     copies it to /usr/local/bin, and stdlib.lisp and this manual to ~/.genesis
+sudo make install     copies it to /usr/local/bin, and stdlib.gen and this manual to ~/.genesis
 \end{listing}
 
 \begin{listing}
 genesis                          starts the REPL
-genesis a.lisp b.lisp            runs the files in order, then stops
-genesis stdlib.lisp a.lisp       the same, with the standard library loaded first
-genesis -i stdlib.lisp           runs the files, then starts the REPL
+genesis a.gen b.gen            runs the files in order, then stops
+genesis stdlib.gen a.gen       the same, with the standard library loaded first
+genesis -i stdlib.gen           runs the files, then starts the REPL
 \end{listing}
 
 The standard library is not loaded automatically: name it before your own files, or load it
@@ -80,7 +80,7 @@ is what Genesis answers. The session starts by loading the standard library, sin
 its functions; \code{load} answers with the value of the last form in the file.
 
 \begin{repl}
-> load "stdlib.lisp"
+> load "stdlib.gen"
 sort
 > + 1 2
 3
@@ -93,7 +93,8 @@ hello
 
 The last example shows two lines because \code{println} prints its argument and then also returns
 it, and the REPL prints every returned value. To leave the REPL press Ctrl-D. Ctrl-C stops a
-computation that is running and returns to the prompt.
+computation that is running and returns to the prompt; at a prompt that is waiting for input it
+ends the program.
 
 % ---------------------------------------------------------------------------
 \section{Statements}
@@ -121,8 +122,8 @@ There are no operators between values and no precedence rules; nesting does all 
 
 So the same call is written in two ways, depending on where it stands: without parentheses when
 it is a statement, at the start of a line, and with them when it is an argument. Between
-parentheses a call may run over several lines; a statement otherwise ends with its line. A
-semicolon starts a comment that runs to the end of the line.
+parentheses a call may run over several lines; a statement otherwise ends with its line. A hash
+sign, \code{\#}, starts a comment that runs to the end of the line.
 
 Every line is a call, also a line that holds a single name: \code{setup} alone on a line calls
 the function \code{setup} with no arguments. A line that holds only a value, such as a number or
@@ -206,7 +207,7 @@ of different lengths, neither of length 1, are an error.
 -5
 > / 1 4
 0.25
-> expt 2 [1 2 3 4]
+> pow 2 [1 2 3 4]
 [2 4 8 16]
 > sqrt [4 9 16]
 [2 3 4]
@@ -239,9 +240,9 @@ section~\ref{sec:applying}.
 \begin{repl}
 > sum [1 2 3 4]
 10
-> maximum [3 9 2]
+> max [3 9 2]
 9
-> minimum [3 9 2]
+> min [3 9 2]
 2
 > length (range 100)
 100
@@ -303,7 +304,7 @@ A consequence worth remembering: a test on arrays, such as \code{if (< a b) ...}
 when it holds for every element.
 
 Because 0 is false, be careful when a list may contain zeros: \code{if (first l) ...} takes the
-false branch when the first element is 0. To ask whether a list is empty, use \code{null} or
+false branch when the first element is 0. To ask whether a list is empty, use \code{empty?} or
 \code{length}.
 
 \begin{repl}
@@ -313,9 +314,9 @@ false branch when the first element is 0. To ask whether a list is empty, use \c
 1
 > not 0
 1
-> null nil
+> empty? nil
 1
-> null 0
+> empty? 0
 0
 \end{repl}
 
@@ -360,7 +361,7 @@ places:
  & Holds & Who can see it \\
 \midrule
 Top-level variables & Names you set outside any function & Top-level code only: every file you load and the REPL share them \\
-Global functions & Primitives and everything made with \code{defun} & Everyone, everywhere \\
+Global functions & Primitives and everything made with \code{def} & Everyone, everywhere \\
 \bottomrule
 \end{tabularx}
 
@@ -369,11 +370,11 @@ the global functions, and nowhere else. \textbf{A function cannot see a top-leve
 cannot see the variables of the function that called it.}
 
 \begin{repl}
-> defun seconds (samples) (/ samples rate)
+> def seconds (samples) (/ samples rate)
 seconds
 > seconds 88200
 error: seconds: unbound: rate
-> defun seconds (samples rate) (/ samples rate)
+> def seconds (samples rate) (/ samples rate)
 seconds
 > seconds 88200 rate
 2
@@ -386,7 +387,7 @@ everything it depends on.
 For a constant that many functions need, write a function with no arguments:
 
 \begin{repl}
-> defun pi () (* 4 (atan 1))
+> def pi () (* 4 (atan 1))
 pi
 > pi
 3.14159265358979
@@ -395,11 +396,11 @@ pi
 % ---------------------------------------------------------------------------
 \section{Functions}\label{sec:functions}
 
-\code{defun} defines a global function: a name, a list of parameters and a body. The body is one
+\code{def} defines a global function: a name, a list of parameters and a body. The body is one
 form, and its value is the result.
 
 \begin{repl}
-> defun square (x) (* x x)
+> def square (x) (* x x)
 square
 > square 7
 49
@@ -417,7 +418,7 @@ line, run in order, with the value of the last as the value of the block. Inside
 \code{set} creates variables that belong to that call and vanish when it returns.
 
 \begin{repl}
-> defun hypotenuse (a b) {
+> def hypotenuse (a b) {
       set a2 (square a)
       set b2 (square b)
       sqrt (+ a2 b2)
@@ -429,12 +430,12 @@ hypotenuse
 
 A block can stand wherever an argument can, and the rule is the same everywhere: the body of a
 function, the body of a loop and each branch of an \code{if} are one form, and a block makes one
-form out of several statements. A block is read as a \code{progn} of its statements, which is
+form out of several statements. A block is read as a \code{do} of its statements, which is
 how a function with a block is printed.
 
 \begin{repl}
 > return hypotenuse
-(fn (a b) (progn (set a2 (square a)) (set b2 (square b)) (sqrt (+ a2 b2))))
+(fn (a b) (do (set a2 (square a)) (set b2 (square b)) (sqrt (+ a2 b2))))
 \end{repl}
 
 The last statement of \code{hypotenuse} is a call, and its value is the result. When the result
@@ -442,7 +443,7 @@ is already in a variable, the last statement is a \code{return}, because a varia
 line would be called as a function:
 
 \begin{repl}
-> defun mean-square (x) {
+> def mean-square (x) {
       set squares (* x x)
       set mean (/ (sum squares) (length squares))
       return mean
@@ -458,7 +459,7 @@ A function's name evaluates to the function, so you can pass it to another funct
 a list, like any other value.
 
 \begin{repl}
-> defun twice (f x) (f (f x))
+> def twice (f x) (f (f x))
 twice
 > twice square 3
 81
@@ -490,7 +491,7 @@ Since a function is a value, \code{set} can keep one in a variable of the curren
 a helper that exists only inside the function that made it.
 
 \begin{repl}
-> defun quarter (x) {
+> def quarter (x) {
       set half (fn (v) (/ v 2))
       half (half x)
   }
@@ -503,14 +504,16 @@ error: unbound: half
 
 Such a helper cannot call itself, because inside its own body the name \code{half} is not visible:
 it is a variable of \code{quarter}, not a global function. A helper that needs recursion is
-written with \code{defun}.
+written with \code{def}.
 
 \subsection*{Three rules}
 
 \begin{itemize}
-\item \textbf{\code{defun} is allowed only at the top level of a file, never inside a block or
-  between parentheses.} All functions made with \code{defun} are global, as in C. A \code{defun}
-  written anywhere else is refused when the file is read, before anything runs.
+\item \textbf{\code{def} is allowed only at the top level of a file, never inside a block or
+  between parentheses.} All functions made with \code{def} are global, as in C. A \code{def}
+  written anywhere else is refused when its statement is read, so that statement does not run;
+  the statements before it in the file have already run. A quoted list may start with
+  \code{def}: it is data.
 \item \textbf{A function captures nothing.} In many languages an inner function can use the
   variables of the function around it. In Genesis it cannot: an \code{fn} sees only its own
   parameters. Section~\ref{sec:applying} shows how to pass it what it needs.
@@ -558,7 +561,7 @@ and \code{and} for guarding a step that would otherwise fail.
 7
 > set l '(4 5 6)
 (4 5 6)
-> and (> (length l) 5) (elt l 5)
+> and (> (length l) 5) (at l 5)
 0
 \end{repl}
 
@@ -587,10 +590,10 @@ It works from anywhere in the function, also from inside a loop, which makes a s
 write:
 
 \begin{repl}
-> defun index-of (x l) {
+> def index-of (x l) {
       set i 0
       while (< i (length l)) {
-          if (equal (elt l i) x) (return i)
+          if (equal (at l i) x) (return i)
           set i (+ i 1)
       }
       return nil
@@ -605,6 +608,10 @@ nil
 A \code{return} leaves only the function it is written in. At the top level of a file, outside
 any function, it ends the file; at the prompt it shows its value.
 
+Written as the last statement of a function, \code{return (f x)} is a tail call, described
+below, and costs nothing. A \code{return} from deeper inside, such as the one in the loop above,
+costs a few microseconds, and a call written in it is an ordinary call, not a tail call.
+
 \subsection*{Recursion}
 
 A function may call itself. When that call is the last thing the function does (a tail call),
@@ -612,7 +619,7 @@ Genesis reuses the current call instead of nesting a new one, so such a function
 as a loop.
 
 \begin{repl}
-> defun count-down (n) (if (> n 0) (count-down (- n 1)) 'done)
+> def count-down (n) (if (> n 0) (count-down (- n 1)) 'done)
 count-down
 > count-down 1000000
 done
@@ -622,7 +629,7 @@ When work remains to be done after the inner call returns, each level does take 
 allows about a thousand such levels and then stops with a clean error, never a crash.
 
 \begin{repl}
-> defun factorial (n) (if (< n 2) 1 (* n (factorial (- n 1))))
+> def factorial (n) (if (< n 2) 1 (* n (factorial (- n 1))))
 factorial
 > factorial 10
 3628800
@@ -641,32 +648,32 @@ Positions start at 0; a negative position counts back from the end.
 3
 > length "hello"
 5
-> elt '(a b c) 0
+> at '(a b c) 0
 a
-> elt "hello" 1
+> at "hello" 1
 "e"
-> elt [10 20 30] -1
+> at [10 20 30] -1
 30
-> subseq '(a b c d) 1 3
+> slice '(a b c d) 1 3
 (b c)
-> subseq "hello" 1
+> slice "hello" 1
 "ello"
-> subseq [0 1 2 3 4 5] 0 6 2
+> slice [0 1 2 3 4 5] 0 6 2
 [0 2 4]
 > cat '(1 2) '(3) '(4 5)
 (1 2 3 4 5)
 > cat "ab" "cd"
 "abcd"
-> elt '(a b c) 7
-error: elt: index out of range: 7
+> at '(a b c) 7
+error: at: index out of range: 7
 \end{repl}
 
-\code{subseq} takes a start, an end that is not included (the end of the sequence if omitted), and
+\code{slice} takes a start, an end that is not included (the end of the sequence if omitted), and
 optionally a step. \code{cat} joins any number of sequences of the same kind.
 
 \subsection*{Choosing elements by position}
 
-\code{subseq} takes elements at a regular spacing. \code{pick} takes them at any positions, given
+\code{slice} takes elements at a regular spacing. \code{pick} takes them at any positions, given
 as an array of indices, in the order of the indices. The result is always a sequence of the same
 kind as the first argument, even for a single index.
 
@@ -716,7 +723,7 @@ violin
 ((violin 196) (viola 131) (cello 65))
 > assoc 'viola ranges
 (viola 131)
-> elt (assoc 'cello ranges) 1
+> at (assoc 'cello ranges) 1
 65
 > assoc 'harp ranges
 nil
@@ -727,7 +734,7 @@ nil
 \begin{repl}
 > sort '(5 3 9 1) <
 (1 3 5 9)
-> sort ranges (fn (a b) (< (elt a 1) (elt b 1)))
+> sort ranges (fn (a b) (< (at a 1) (at b 1)))
 ((cello 65) (viola 131) (violin 196))
 \end{repl}
 
@@ -767,7 +774,7 @@ element of a list by \code{k}. The natural attempt fails, because the \code{fn} 
 \code{k}:
 
 \begin{repl}
-> defun scale-all (l k) (map (fn (x) (* x k)) l)
+> def scale-all (l k) (map (fn (x) (* x k)) l)
 scale-all
 > scale-all '(1 2 3) 10
 error: fn: unbound: k
@@ -778,7 +785,7 @@ length 1 as a constant and gives it to every call, in the same way that arithmet
 single number:
 
 \begin{repl}
-> defun scale-all (l k) (map (fn (x k) (* x k)) l k)
+> def scale-all (l k) (map (fn (x k) (* x k)) l k)
 scale-all
 > scale-all '(1 2 3) 10
 (10 20 30)
@@ -810,7 +817,7 @@ every call.
 \begin{repl}
 > apply + '(1 2 3)
 6
-> apply maximum (list [3 9 2])
+> apply max (list [3 9 2])
 9
 \end{repl}
 
@@ -827,22 +834,24 @@ messages and file names.
 "flute at 44100 Hz"
 \end{repl}
 
-\code{princ} prints a value; \code{println} prints it and starts a new line. A string is printed
+\code{print} prints a value; \code{println} prints it and starts a new line. A string is printed
 without its quotes.
 
 \subsection*{Data files}
 
 \code{write-file} saves any number of values to a file, one per line, with every digit needed to
 read numbers back exactly. \code{read-file} returns the values in a file as a list, without
-evaluating them. What is written comes back equal, with one exception: a primitive such as
-\code{+} is written as \code{<+>} and comes back as a symbol.
+evaluating them. What is written comes back equal, with two exceptions: a primitive such as
+\code{+} is written as \code{<+>} and comes back as a symbol, and \code{nan}, the result of
+\code{(/ 0 0)}, comes back but is equal to nothing, not even to itself. A file that is missing,
+or is a folder, is an error.
 
 \begin{repl}
 > write-file "notes.dat" [0.1 0.2 0.3] '(violin "A4" 440) "some text"
 "notes.dat"
 > set saved (read-file "notes.dat")
 ([0.1 0.2 0.3] (violin "A4" 440) "some text")
-> elt saved 1
+> at saved 1
 (violin "A4" 440)
 \end{repl}
 
@@ -873,8 +882,8 @@ a name followed by \code{?} is optional and \code{...} means any number more. Wi
 \code{help} lists every form and function.
 
 \begin{repl}
-> help 'subseq
-(subseq x start end? step?)
+> help 'slice
+(slice x start end? step?)
 nil
 > help scale-all
 (scale-all l k)
@@ -889,14 +898,14 @@ place where it is called, and all the global functions. At the top level the fir
 top-level variables; inside a function it holds that call's arguments and variables.
 
 \begin{repl}
-> defun inside (a b) {
+> def inside (a b) {
       set c (+ a b)
-      elt (env) 0
+      at (env) 0
   }
 inside
 > inside 1 2
 (a b c)
-> length (elt (env) 1)
+> length (at (env) 1)
 73
 \end{repl}
 
@@ -907,8 +916,8 @@ failing statement begins.
 \begin{repl}
 > + 1 "a"
 error: +: expected a number, got "a"
-> elt '(1 2) 5
-error: elt: index out of range: 5
+> at '(1 2) 5
+error: at: index out of range: 5
 > floor 1 2
 error: floor: expected (floor x)
 > nosuch 1
@@ -921,7 +930,7 @@ Inside functions the message is prefixed with the function that was running and,
 raised the error, the primitive:
 
 \begin{repl}
-> defun describe (x) (+ x " Hz")
+> def describe (x) (+ x " Hz")
 describe
 > describe 440
 error: describe > +: expected a number, got " Hz"
@@ -931,7 +940,7 @@ Your own code raises an error with \code{error}, whose arguments are joined like
 \code{str}:
 
 \begin{repl}
-> defun check-pitch (p) (if (< p 0) (error "bad pitch: " p) p)
+> def check-pitch (p) (if (< p 0) (error "bad pitch: " p) p)
 check-pitch
 > check-pitch 60
 60
@@ -946,11 +955,11 @@ An error that nothing catches returns to the REPL, or ends the program when runn
 the error message is put in the variable and the handler is run in its place.
 
 \begin{repl}
-> try (elt '(1 2) 5) msg (str "caught: " msg)
-"caught: elt: index out of range: 5"
+> try (at '(1 2) 5) msg (str "caught: " msg)
+"caught: at: index out of range: 5"
 > try (+ 1 2) msg 'failed
 3
-> defun safe-elt (l i) (try (elt l i) msg nil)
+> def safe-elt (l i) (try (at l i) msg nil)
 safe-elt
 > safe-elt '(a b c) 1
 b
@@ -974,34 +983,35 @@ number to a frequency; because it is built from array operations, it converts a 
 well.
 
 \begin{repl}
-> defun mtof (m) (* 440 (expt 2 (/ (- m 69) 12)))
+> def mtof (m) (* 440 (pow 2 (/ (- m 69) 12)))
 mtof
 > mtof 69
 440
 > mtof [60 64 67]
 [261.625565300599 329.62755691287 391.995435981749]
-> defun sine (freq dur rate) (sin (* 2 (pi) freq (/ (range (* dur rate)) rate)))
+> def sine (freq dur rate) (sin (* 2 (pi) freq (/ (range (* dur rate)) rate)))
 sine
 > set tone (sine 440 0.5 44100)
 [0 0.0626483241787437 0.125050523694528 0.186961440827253 0.248137847943738 0.3083394030591 
 ...
 > length tone
 22050
-> defun rms (x) (sqrt (/ (sum (* x x)) (length x)))
+> def rms (x) (sqrt (/ (sum (* x x)) (length x)))
 rms
 > rms tone
 0.707106781186544
 \end{repl}
 
-The REPL shows only the first 100 elements of a long array, and this manual cuts long lines, which
+The REPL shows only the first 100 elements of a long array (\code{print} and \code{str} give
+all of them), and this manual cuts long lines, which
 is why the tone itself ends with \code{...} here. A linear fade-in is one more array expression:
 
 \begin{repl}
-> defun fade-in (x) (* x (/ (range (length x)) (length x)))
+> def fade-in (x) (* x (/ (range (length x)) (length x)))
 fade-in
 > rms (fade-in tone)
 0.408248130220123
-> maximum (abs (fade-in tone))
+> max (abs (fade-in tone))
 0.998859876797765
 \end{repl}
 
@@ -1016,11 +1026,11 @@ Each record is a list: instrument, pitch name, frequency, file. The table is a l
             (cello  "C2" 65.41  "vc-c2.wav"))
 ((violin "A4" 440 "vn-a4.wav") (flute "C5" 523.25 "fl-c5.wav") (violin "E5" 659.26 "vn-e5.wa
 ...
-> defun instrument (r) (elt r 0)
+> def instrument (r) (at r 0)
 instrument
-> defun frequency (r) (elt r 2)
+> def frequency (r) (at r 2)
 frequency
-> defun file (r) (elt r 3)
+> def file (r) (at r 3)
 file
 \end{repl}
 
@@ -1031,7 +1041,7 @@ the records at those positions. The name is wrapped in a list so that \code{map}
 every call.
 
 \begin{repl}
-> defun by-instrument (db name) {
+> def by-instrument (db name) {
       set match (map (fn (r name) (equal (instrument r) name)) db (list name))
       pick db (where (list->array match))
   }
@@ -1042,7 +1052,7 @@ by-instrument
 ("vc-c2.wav" "vn-a4.wav" "fl-c5.wav" "vn-e5.wav")
 > set freqs (list->array (map frequency db))
 [440 523.25 659.26 65.41]
-> / (maximum freqs) (minimum freqs)
+> / (max freqs) (min freqs)
 10.0788870203333
 \end{repl}
 
@@ -1068,10 +1078,13 @@ languages outside the family.
   name holds, and the first position of a call is evaluated like any other expression, so there
   is no \code{funcall} and no \code{\#\q}. Tail calls use no stack. The core is small, and the
   standard library is written in Genesis.
-\item \textbf{From Common Lisp, the vocabulary.} \code{defun}, \code{progn}, \code{elt},
-  \code{subseq}, \code{expt}, \code{princ}, \code{assoc} and \code{sort}, the \code{-p} ending of
-  \code{numberp} and \code{listp}, and \code{nil} as the empty list. (\code{while} is from Emacs
-  Lisp.)
+\item \textbf{From Lisp in general, the foundations.} A program is made of lists. A quote keeps
+  a list or a name from being evaluated, \code{nil} is the empty list, a function is a list that
+  starts with \code{fn}, and \code{first}, \code{rest}, \code{assoc} and \code{apply} keep their
+  old names.
+\item \textbf{From Python and NumPy, most other names.} \code{def}, \code{print}, \code{range},
+  \code{map}, \code{sum}, \code{max}, \code{slice}, \code{where} and \code{sort} mean what a
+  Python programmer expects.
 \item \textbf{From APL and its descendants, the data.} Every number is an array, and arithmetic
   works element by element, a single number being combined with every element of an array.
 \item \textbf{From C, the layout.} Functions with a name are all global and are defined only at
@@ -1095,12 +1108,12 @@ A lambda can use the variables around it & \code{fn} captures nothing. Pass valu
 Global variables are visible in functions & Only functions are global. Pass the value, or define a function of no arguments. \\
 Every call is written between parentheses & A statement, at the start of a line, has none: \code{set x 5}. A call used as an argument keeps them. \\
 A value typed alone is shown & A line is always a call. Write \code{return x} to see or give back a value. \\
-\code{define} or \code{defun} anywhere & \code{defun} only at the top level of a file. \\
+\code{define} or \code{defun} anywhere & \code{def} only at the top level of a file. \\
 A function body of several forms & A body is one form. Put several statements in a block, between braces. \\
 \code{\#t} and \code{\#f}, or \code{t} and \code{nil} & 1 and 0. False is \code{nil}, an empty array, or an array containing a zero. \\
 \code{\#\q f} and \code{funcall} (Common Lisp) & Not needed: a name is its function, and \code{(f x)} works when \code{f} is a variable. \\
 A parameter may be called \code{list} & It would hide the function \code{list} inside that body. \\
-\code{cons}, \code{car}, \code{cdr} walking down a list & Lists are immutable vectors. Use \code{elt} and \code{length} in a loop, or \code{map}. \\
+\code{cons}, \code{car}, \code{cdr} walking down a list & Lists are immutable vectors. Use \code{at} and \code{length} in a loop, or \code{map}. \\
 \code{set!} or \code{setf} changing a structure & Nothing can be changed in place. Build a new value. \\
 Numbers and vectors are different things & A number is an array of length 1. \\
 Deep recursion is fine & Tail calls are free; other recursion stops at about a thousand levels. \\
@@ -1118,11 +1131,12 @@ program needs four lines:
 
 genesis::Frame env;                        // the top-level variables
 genesis::init(env);                        // creates the functions
-genesis::load("stdlib.lisp", env);         // optional: the standard library
-genesis::load("my-file.lisp", env);        // or: genesis::repl(env);
+genesis::load("stdlib.gen", env);         // optional: the standard library
+genesis::load("my-file.gen", env);        // or: genesis::repl(env);
 \end{listing}
 
-\code{load} throws a \code{std::exception} carrying the error message. A new primitive is one
+\code{load} throws a \code{std::exception} carrying the error message. Numbers are read and
+written with a point whatever locale the host has set. A new primitive is one
 entry in the table \code{prims} in section 5 of the header: its name, its signature, and a
 function that receives the evaluated arguments. A comment starting with three slashes on the same
 line is the text that appears for it in the Reference section of this manual.
@@ -1148,7 +1162,7 @@ in different threads at once.
 
 This section is written by \code{docs/reference.py} from the files in \code{src}: the tables
 of the C++ headers, and the definitions in the Genesis files. It therefore lists exactly the
-forms and functions that exist. Those defined in \code{stdlib.lisp} are written in Genesis, are
+forms and functions that exist. Those defined in \code{stdlib.gen} are written in Genesis, are
 a good place to read real Genesis code, and exist only after that file has been loaded.
 
 Each entry is shown as a call between parentheses, the way it is written as an argument; as a

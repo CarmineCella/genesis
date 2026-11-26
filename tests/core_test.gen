@@ -1,20 +1,20 @@
-; core_test.lisp -- every special form and primitive against the value it should give.
-; It uses nothing from the standard library: run it alone (genesis core_test.lisp, or make test).
-; Errors are tested through try, which gives their message. It loads loaded.lisp and returns.lisp.
+# core_test.gen -- every special form and primitive against the value it should give.
+# It uses nothing from the standard library: run it alone (genesis core_test.gen, or make test).
+# Errors are tested through try, which gives their message. It loads loaded.gen and returns.gen.
 
-defun near (a b) (< (maximum (abs (- a b))) 1e-9)   ; equal within rounding, for results that are not exact
-defun with-block (x) {
+def near (a b) (< (max (abs (- a b))) 1e-9)   # equal within rounding, for results that are not exact
+def with-block (x) {
     set y (* x 2)
     + y 1
 }
-defun no-arguments () 42
-defun line-is-a-call () {
+def no-arguments () 42
+def line-is-a-call () {
     set a (no-arguments)
-    no-arguments                                      ; a name alone on a line is a call with no arguments
+    no-arguments                                      # a name alone on a line is a call with no arguments
 }
 set tests nil
 
-; ------------------------------------------------------------ special forms
+# ------------------------------------------------------------ special forms
 set tests (cat tests (list
   (list "quote symbol"            (quote a)                       'a)
   (list "quote list"              '(1 (2 b) "c")                  (list 1 (list 2 'b) "c"))
@@ -34,11 +34,11 @@ set tests (cat tests (list
   (list "if string is true"       (if "" 1 2)                     1)
   (list "if symbol is true"       (if 'a 1 2)                     1)
   (list "if list is true"         (if '(0) 1 2)                   1)
-  (list "progn"                   (progn 1 2 3)                   3)
-  (list "progn empty"             (progn)                         nil)
+  (list "do"                   (do 1 2 3)                   3)
+  (list "do empty"             (do)                         nil)
   (list "block"                   { + 1 2 }                       3)
   (list "block empty"             {}                              nil)
-  (list "block is a progn"        '{ f (b) "c" }                  '(progn (f (b) "c")))
+  (list "block is a do"        '{ f (b) "c" }                  '(do (f (b) "c")))
   (list "block in a branch"       (if 0 'no { + 5 1 })            6)
   (list "and all true"            (and 1 2 3)                     3)
   (list "and stops at false"      (and 1 0 (error "not reached")) 0)
@@ -54,11 +54,11 @@ while (< i 5) {
     set acc (+ acc i)
     set i (+ i 1)
 }
-defun twice (x) (* x 2)
-defun count-up (i n) (if (< i n) (count-up (+ i 1) n) i)        ; a tail call: runs in constant depth
-defun count-and (i n) (and (< i n) (count-and (+ i 1) n))
-defun apply-twice (f x) (f (f x))
-defun locals (x) {
+def twice (x) (* x 2)
+def count-up (i n) (if (< i n) (count-up (+ i 1) n) i)        # a tail call: runs in constant depth
+def count-and (i n) (and (< i n) (count-and (+ i 1) n))
+def apply-twice (f x) (f (f x))
+def locals (x) {
     set y (* x 10)
     set x (+ x 1)
     list x y
@@ -68,16 +68,16 @@ set tests (cat tests (list
   (list "while value"             (while 0 nil)                   nil)
   (list "set value"               (set z 42)                      42)
   (list "set variable"            z                               42)
-  (list "defun value"             (twice 21)                      42)
-  (list "defun is a fn list"      twice                           '(fn (x) (* x 2)))
-  (list "defun with a block"      (locals 1)                      '(2 10))
+  (list "def value"             (twice 21)                      42)
+  (list "def is a fn list"      twice                           '(fn (x) (* x 2)))
+  (list "def with a block"      (locals 1)                      '(2 10))
   (list "function as argument"    (apply-twice twice 5)           20)
   (list "primitive as argument"   (apply-twice sqrt 16)           2)
   (list "tail call, 100000 deep"  (count-up 0 100000)             100000)
   (list "tail call through and"   (count-and 0 100000)            0)
 ))
 
-; ------------------------------------------------------- arithmetic, arrays
+# ------------------------------------------------------- arithmetic, arrays
 set tests (cat tests (list
   (list "+"                       (+ 1 2)                         3)
   (list "+ several"               (+ 1 2 3 4)                     10)
@@ -92,8 +92,8 @@ set tests (cat tests (list
   (list "/"                       (/ 20 2 5)                      2)
   (list "/ reciprocal"            (/ 4)                           0.25)
   (list "/ by zero"               (/ 1 0)                         (- (/ -1 0)))
-  (list "expt"                    (expt 2 10)                     1024)
-  (list "expt array"              (expt [1 2 3] 2)                [1 4 9])
+  (list "pow"                    (pow 2 10)                     1024)
+  (list "pow array"              (pow [1 2 3] 2)                [1 4 9])
   (list "<"                       (< 1 2)                         1)
   (list "< false"                 (< 2 1)                         0)
   (list "< elementwise"           (< [1 5 3] 3)                   [1 0 0])
@@ -118,25 +118,25 @@ set tests (cat tests (list
   (list "range empty"             (range 5 0)                     [])
   (list "sum"                     (sum (range 101))               5050)
   (list "sum empty"               (sum [])                        0)
-  (list "maximum"                 (maximum [3 9 2])               9)
-  (list "minimum"                 (minimum [3 9 2])               2)
+  (list "max"                 (max [3 9 2])               9)
+  (list "min"                 (min [3 9 2])               2)
   (list "array->list"             (array->list [1 2 3])           '(1 2 3))
   (list "list->array"             (list->array '(1 2 3))          [1 2 3])
   (list "array literal"           [1 2.5 -3 1e3]                  (cat 1 2.5 -3 1000))
   (list "scalar is array of one"  (equal 5 [5])                   1)
 ))
 
-; ---------------------------------------------- sequences: list, string, array
+# ---------------------------------------------- sequences: list, string, array
 set tests (cat tests (list
   (list "length list"             (length '(a b c))               3)
   (list "length nil"              (length nil)                    0)
   (list "length string"           (length "hello")                5)
   (list "length array"            (length (range 10))             10)
   (list "length scalar"           (length 7)                      1)
-  (list "elt list"                (elt '(a b c) 1)                'b)
-  (list "elt from the end"        (elt '(a b c) -1)               'c)
-  (list "elt string"              (elt "hello" 1)                 "e")
-  (list "elt array"               (elt [10 20 30] 2)              30)
+  (list "at list"                (at '(a b c) 1)                'b)
+  (list "at from the end"        (at '(a b c) -1)               'c)
+  (list "at string"              (at "hello" 1)                 "e")
+  (list "at array"               (at [10 20 30] 2)              30)
   (list "pick array"              (pick [10 20 30 40] [3 0 0])    [40 10 10])
   (list "pick list"               (pick '(a b c) [2 -1 0])        '(c c a))
   (list "pick string"             (pick "hello" [4 0])            "oh")
@@ -146,12 +146,12 @@ set tests (cat tests (list
   (list "where"                   (where [0 3 0 -1])              [1 3])
   (list "where none"              (where [0 0])                   [])
   (list "where filters"           (pick [5 -2 7 -9] (where (> [5 -2 7 -9] 0))) [5 7])
-  (list "subseq list"             (subseq '(a b c d) 1 3)         '(b c))
-  (list "subseq to the end"       (subseq '(a b c d) 2)           '(c d))
-  (list "subseq negative end"     (subseq '(a b c d) 0 -1)        '(a b c))
-  (list "subseq step"             (subseq [0 1 2 3 4 5] 0 6 2)    [0 2 4])
-  (list "subseq string"           (subseq "hello" 1 4)            "ell")
-  (list "subseq empty"            (subseq '(a b) 1 1)             nil)
+  (list "slice list"             (slice '(a b c d) 1 3)         '(b c))
+  (list "slice to the end"       (slice '(a b c d) 2)           '(c d))
+  (list "slice negative end"     (slice '(a b c d) 0 -1)        '(a b c))
+  (list "slice step"             (slice [0 1 2 3 4 5] 0 6 2)    [0 2 4])
+  (list "slice string"           (slice "hello" 1 4)            "ell")
+  (list "slice empty"            (slice '(a b) 1 1)             nil)
   (list "cat lists"               (cat '(1) '(2 3) nil '(4))      '(1 2 3 4))
   (list "cat strings"             (cat "ab" "cd" "e")             "abcde")
   (list "cat arrays"              (cat [1] [2 3] [] 4)            [1 2 3 4])
@@ -175,8 +175,8 @@ set tests (cat tests (list
   (list "type function"           (type twice)                    'list)
 ))
 
-; ----------------------------------------------------------- functions on functions
-defun add3 (a b c) (+ a b c)
+# ----------------------------------------------------------- functions on functions
+def add3 (a b c) (+ a b c)
 set tests (cat tests (list
   (list "map"                     (map twice '(1 2 3))            '(2 4 6))
   (list "map with fn"             (map (fn (x) (* x x)) '(1 2 3)) '(1 4 9))
@@ -192,31 +192,39 @@ set tests (cat tests (list
   (list "build list"              (build 2 (fn (i) (list i)))     '((0) (1)))
   (list "build with a constant"   (build 3 (fn (i k) (* i k)) 10) [0 10 20])
   (list "build zero"              (build 0 twice)                 [])
+  (list "build list after scalars" (build 3 (fn (i) (if (= i 2) "s" i))) '(0 1 "s"))
+  (list "max with nan"            (str (max [1 nan 3]) (max [nan 1 3]) (min [1 3 nan])) "nannannan")
+  (list "max, min with inf"       (list (max [1 inf 3]) (min [1 -inf 3])) (list inf -inf))
+  (list "nan prints as nan"       (str (/ 0 0) " " (- (/ 0 0)))   "nan nan")
+  (list "str shows a whole array" (length (str (range 300)))      1091)
+  (list "number forms"            (list 1e3 .5 1. -2.5e-1 +4)     (list 1000 0.5 1 -0.25 4))
+  (list "quoted def is data"      (at '(def a b) 0)               'def)
   (list "apply"                   (apply + '(1 2 3))              6)
   (list "apply leading arguments" (apply add3 1 '(2 3))           6)
   (list "apply a fn"              (apply (fn (a b) (- a b)) '(10 3)) 7)
   (list "apply as a value"        (map apply (list + *) (list '(2 3))) '(5 6))
 ))
 
-; ------------------------------------------------------------------ text, files
+# ------------------------------------------------------------------ text, files
 write-file "genesis-test.tmp" (range 0 1 0.1) '(violin "A4" 440 [0.1 0.2]) "a \"quoted\"\nline" (/ 1 3)
 set data (read-file "genesis-test.tmp")
 set tests (cat tests (list
   (list "str"                     (str "take " 3 ".wav")          "take 3.wav")
   (list "str values"              (str 'a [1 2] '(b "c") 0.5)     "a[1 2](b \"c\")0.5")
   (list "str empty"               (str)                           "")
-  (list "princ value"             (princ "")                      "")
-  (list "princ several"           (princ "" "")                   "")
+  (list "print value"             (print "")                      "")
+  (list "print several"           (print "" "")                   "")
   (list "write-file value"        (write-file "genesis-test.tmp2") "genesis-test.tmp2")
   (list "read-file count"         (length data)                   4)
-  (list "read-file array, exact"  (elt data 0)                    (range 0 1 0.1))
-  (list "read-file list"          (elt data 1)                    '(violin "A4" 440 [0.1 0.2]))
-  (list "read-file string"        (elt data 2)                    "a \"quoted\"\nline")
-  (list "read-file number, exact" (elt data 3)                    (/ 1 3))
+  (list "read-file array, exact"  (at data 0)                    (range 0 1 0.1))
+  (list "read-file list"          (at data 1)                    '(violin "A4" 440 [0.1 0.2]))
+  (list "read-file string"        (at data 2)                    "a \"quoted\"\nline")
+  (list "read-file number, exact" (at data 3)                    (/ 1 3))
   (list "read-file not evaluated" (read-file "genesis-test.tmp2") nil)
+  (list "read-file of a def, inf" (do (write-file "genesis-test.tmp2" '(def f (x) x) [inf -inf 0.1]) (read-file "genesis-test.tmp2")) '((def f (x) x) [inf -inf 0.1]))
 ))
 
-set loaded (load "loaded.lisp")
+set loaded (load "loaded.gen")
 set tests (cat tests (list
   (list "load value"              loaded                          'last-value)
   (list "load defines functions"  (loaded-function 4)             12)
@@ -224,28 +232,28 @@ set tests (cat tests (list
   (list "help value"              (help 'map)                     nil)
 ))
 
-defun names-inside (a b) {                                       ; the variables of one call
+def names-inside (a b) {                                       # the variables of one call
     set c 1
-    elt (env) 0
+    at (env) 0
 }
-defun has (name l) (> (sum (list->array (map equal l (list name)))) 0)
+def has (name l) (> (sum (list->array (map equal l (list name)))) 0)
 set tests (cat tests (list
   (list "env shape"               (length (env))                  2)
-  (list "env top-level variable"  (has 'loaded-variable (elt (env) 0)) 1)
-  (list "env has no functions among the variables" (has 'map (elt (env) 0)) 0)
-  (list "env primitive"           (has 'map (elt (env) 1))        1)
-  (list "env defined function"    (has 'twice (elt (env) 1))      1)
+  (list "env top-level variable"  (has 'loaded-variable (at (env) 0)) 1)
+  (list "env has no functions among the variables" (has 'map (at (env) 0)) 0)
+  (list "env primitive"           (has 'map (at (env) 1))        1)
+  (list "env defined function"    (has 'twice (at (env) 1))      1)
   (list "env inside a function"   (names-inside 1 2)              '(a b c))
 ))
 
-; ------------------------------------------------------------------- try, errors
-defun caught (l i) (try (elt l i) msg (list 'caught msg))
-defun deep (n) (+ 1 (deep n))
-defun handler-sees-variables (x) {
+# ------------------------------------------------------------------- try, errors
+def caught (l i) (try (at l i) msg (list 'caught msg))
+def deep (n) (+ 1 (deep n))
+def handler-sees-variables (x) {
     set y 10
     try (error "no") msg (+ x y)
 }
-defun try-sets-variable () {
+def try-sets-variable () {
     try (error "bad " 7) why nil
     return why
 }
@@ -253,7 +261,7 @@ set tests (cat tests (list
   (list "try without an error"    (try (+ 1 2) msg 'failed)       3)
   (list "try gives the message"   (try (+ 1 "a") msg msg)         "+: expected a number, got \"a\"")
   (list "try sets the variable"   (try-sets-variable)             "try-sets-variable > error: bad 7")
-  (list "try names the function"  (caught '(1) 5)                 '(caught "caught > elt: index out of range: 5"))
+  (list "try names the function"  (caught '(1) 5)                 '(caught "caught > at: index out of range: 5"))
   (list "try handler sees the variables" (handler-sees-variables 1) 11)
   (list "try, then another error" (list (try (+ 1 "a") m 0) (try nosuch m m)) '(0 "unbound: nosuch"))
   (list "try inside try"          (try (try (error "in") m (error "out, " m)) m m) "error: out, error: in")
@@ -261,9 +269,9 @@ set tests (cat tests (list
   (list "tail calls after a try"  (count-up 0 100000)             100000)
   (list "error: unbound"          (try nosuch m m)                "unbound: nosuch")
   (list "error: sizes"            (try (+ [1 2 3] [1 2]) m m)     "+: incompatible sizes")
-  (list "error: index"            (try (elt '(a b) 2) m m)        "elt: index out of range: 2")
-  (list "error: index not whole"  (try (elt '(a b) 0.5) m m)      "elt: index out of range: 0.5")
-  (list "error: index not single" (try (elt '(a b) [0 1]) m m)    "elt: expected a scalar, got [0 1]")
+  (list "error: index"            (try (at '(a b) 2) m m)        "at: index out of range: 2")
+  (list "error: index not whole"  (try (at '(a b) 0.5) m m)      "at: index out of range: 0.5")
+  (list "error: index not single" (try (at '(a b) [0 1]) m m)    "at: expected a scalar, got [0 1]")
   (list "error: pick"             (try (pick '(a b) [0 2]) m m)   "pick: index out of range: 2")
   (list "error: primitive arity"  (try (floor 1 2) m m)           "floor: expected (floor x)")
   (list "error: form arity"       (try (if) m m)                  "expected (if test then else?)")
@@ -271,34 +279,38 @@ set tests (cat tests (list
   (list "error: fn needs a body"  (try (fn (x)) m m)              "expected (fn params body)")
   (list "error: arguments"        (try (twice 1 2) m m)           "twice: wrong number of arguments, expected (x)")
   (list "error: not a function"   (try (5 1) m m)                 "fn: not a function: 5")
-  (list "error: empty array"      (try (maximum []) m m)          "maximum: empty array")
+  (list "error: empty array"      (try (max []) m m)          "max: empty array")
+  (list "error: a folder is not a file" (try (read-file ".") m m) "read-file: cannot open .")
+  (list "error: load of a folder" (try (load "..") m m)       "load: cannot open ..")
+  (list "error: no stale primitive name" (try (do (try (at nil 3) m m) nosuch) m m) "unbound: nosuch")
+  (list "error: hex is not a number" (try 0x10 m m)           "unbound: 0x10")
   (list "error: range"            (try (range 0 1 0) m m)         "range: invalid range")
   (list "error: cat kinds"        (try (cat '(1) "a") m m)        "cat: expected a list, got \"a\"")
   (list "error: missing file"     (try (read-file "no-such-file.tmp") m m) "read-file: cannot open no-such-file.tmp")
 ))
 
-; ------------------------------------------------------------------- return
-defun sign (x) {
+# ------------------------------------------------------------------- return
+def sign (x) {
     if (< x 0) (return 'negative)
     return 'positive
 }
-defun find-index (x l) {
+def find-index (x l) {
     set i 0
     while (< i (length l)) {
-        if (equal (elt l i) x) (return i)
+        if (equal (at l i) x) (return i)
         set i (+ i 1)
     }
     return nil
 }
-defun return-in-try () (try (return 5) msg 'caught)
-defun return-in-argument () (+ 1 (return 7))
-defun inner-returns () (return 1)
-defun outer-goes-on () {
+def return-in-try () (try (return 5) msg 'caught)
+def return-in-argument () (+ 1 (return 7))
+def inner-returns () (return 1)
+def outer-goes-on () {
     inner-returns
     return 'went-on
 }
-defun count-return (i n) (if (< i n) (count-return (+ i 1) n) (return i))
-set returned (load "returns.lisp")
+def count-return (i n) (if (< i n) (count-return (+ i 1) n) (return i))
+set returned (load "returns.gen")
 set tests (cat tests (list
   (list "return at the end"       ((fn (x) (return (* x 2))) 4)   8)
   (list "return early"            (list (sign -1) (sign 1))       '(negative positive))
@@ -312,16 +324,16 @@ set tests (cat tests (list
   (list "error: return needs a value" (try (return) m m)          "expected (return value)")
 ))
 
-; ------------------------------------------------------------------- runner
+# ------------------------------------------------------------------- runner
 set failed 0
 set i 0
 while (< i (length tests)) {
-    set one (elt tests i)
-    if (equal (elt one 1) (elt one 2)) nil {
+    set one (at tests i)
+    if (equal (at one 1) (at one 2)) nil {
         set failed (+ failed 1)
-        princ (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2)) "\n")
+        print (str "FAIL  " (at one 0) ":  got " (list (at one 1)) "  expected " (list (at one 2)) "\n")
     }
     set i (+ i 1)
 }
-princ (str (length tests) " tests, " failed " failed\n")
+print (str (length tests) " tests, " failed " failed\n")
 if (> failed 0) (error failed " test(s) failed")

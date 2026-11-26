@@ -1,0 +1,17 @@
+{
+  "name": "genesis-language",
+  "displayName": "Genesis",
+  "description": "Syntax highlighting for the Genesis language (.gen)",
+  "version": "0.1.0",
+  "publisher": "genesis",
+  "engines": { "vscode": "^1.50.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      { "id": "genesis", "aliases": ["Genesis"], "extensions": [".gen"], "configuration": "./language-configuration.json" }
+    ],
+    "grammars": [
+      { "language": "genesis", "scopeName": "source.genesis", "path": "./syntaxes/genesis.tmLanguage.json" }
+    ]
+  }
+}

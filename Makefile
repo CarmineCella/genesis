@@ -26,21 +26,21 @@ install: genesis
 	 else echo "$(PDFLATEX) or python3 not found: the manual is not rebuilt"; fi
 	install -d "$(BINDIR)" "$(HOMEDIR)"
 	install -m 755 genesis "$(BINDIR)/genesis"
-	install -m 644 src/stdlib.lisp "$(HOMEDIR)/stdlib.lisp"
+	install -m 644 src/stdlib.gen "$(HOMEDIR)/stdlib.gen"
 	@if [ -f $(MANUAL) ]; then echo install -m 644 $(MANUAL) "$(HOMEDIR)/Genesis_manual.pdf"; install -m 644 $(MANUAL) "$(HOMEDIR)/Genesis_manual.pdf"; \
 	 else echo "no manual to install: build it with make docs"; fi
 	$(OWN) "$(HOMEDIR)"
 
 uninstall:
 	rm -f "$(BINDIR)/genesis"
-	rm -f "$(HOMEDIR)/stdlib.lisp" "$(HOMEDIR)/Genesis_manual.pdf"
+	rm -f "$(HOMEDIR)/stdlib.gen" "$(HOMEDIR)/Genesis_manual.pdf"
 	-rmdir "$(HOMEDIR)" 2>/dev/null || true
 
 # The manual: reference.tex is written from the sources, then LaTeX runs twice for the table of contents
 docs: $(MANUAL)
 
-docs/reference.tex: $(wildcard src/*.h src/*.lisp) docs/reference.py
-	python3 docs/reference.py $(wildcard src/*.h src/*.lisp) > $@.tmp && mv $@.tmp $@
+docs/reference.tex: $(wildcard src/*.h src/*.gen) docs/reference.py
+	python3 docs/reference.py $(wildcard src/*.h src/*.gen) > $@.tmp && mv $@.tmp $@
 	$(OWN) $@
 
 $(MANUAL): docs/Genesis_manual.tex docs/reference.tex src/genesis.cpp
@@ -49,7 +49,7 @@ $(MANUAL): docs/Genesis_manual.tex docs/reference.tex src/genesis.cpp
 
 # The core is tested alone; the standard library with itself loaded first
 test: genesis
-	cd tests && ../genesis core_test.lisp && ../genesis ../src/stdlib.lisp stdlib_test.lisp
+	cd tests && ../genesis core_test.gen && ../genesis ../src/stdlib.gen stdlib_test.gen
 
 # The manual itself stays: it is kept in the repository. To rebuild it: make -B docs
 clean:

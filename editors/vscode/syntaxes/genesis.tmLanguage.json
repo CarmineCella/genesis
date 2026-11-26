@@ -1,0 +1,86 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Genesis",
+  "scopeName": "source.genesis",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#definition"
+    },
+    {
+      "include": "#keyword"
+    },
+    {
+      "include": "#constant"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#quoted"
+    },
+    {
+      "include": "#function"
+    },
+    {
+      "include": "#operator"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.genesis",
+      "match": "#.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.genesis",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.genesis",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "definition": {
+      "match": "(?<![^\\s()\\[\\]{}\\'])(def)\\s+([^\\s()\\[\\]{}\\\"'#]+)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.genesis"
+        },
+        "2": {
+          "name": "entity.name.function.genesis"
+        }
+      }
+    },
+    "keyword": {
+      "name": "keyword.control.genesis",
+      "match": "(?<![^\\s()\\[\\]{}\\'])(return|quote|while|set|def|and|try|fn|if|do|or)(?![^\\s()\\[\\]{}\"#])"
+    },
+    "constant": {
+      "name": "constant.language.genesis",
+      "match": "(?<![^\\s()\\[\\]{}\\'])nil(?![^\\s()\\[\\]{}\"#])"
+    },
+    "number": {
+      "name": "constant.numeric.genesis",
+      "match": "(?<![^\\s()\\[\\]{}\\'])[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?(?![^\\s()\\[\\]{}\"#])"
+    },
+    "quoted": {
+      "name": "constant.other.symbol.genesis",
+      "match": "'[^\\s()\\[\\]{}\\\"'#]+"
+    },
+    "function": {
+      "name": "support.function.genesis",
+      "match": "(?<![^\\s()\\[\\]{}\\'])(merge\\-sorted|array\\->list|list\\->array|write\\-file|read\\-file|number\\?|string\\?|symbol\\?|println|prepend|reverse|length|empty\\?|floor|range|build|slice|where|equal|apply|error|print|list\\?|first|assoc|sqrt|atan|pick|list|type|load|help|rest|sort|pow|abs|exp|log|sin|cos|tan|map|cat|sum|max|min|str|env|not|mod|at)(?![^\\s()\\[\\]{}\"#])"
+    },
+    "operator": {
+      "name": "keyword.operator.genesis",
+      "match": "(?<![^\\s()\\[\\]{}\\'])(<=|>=|/=|\\+|\\-|\\*|/|<|=|>)(?![^\\s()\\[\\]{}\"#])"
+    }
+  }
+}
