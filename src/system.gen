@@ -31,7 +31,7 @@ def find-files (dir ext) {                                 ### The paths of the 
 
 def lines (s) {                                            ### [Tables of text] The lines of a string, as a list of strings without their ends; empty lines are left out.
     set all (map (fn (l) (if (and (> (length l) 0) (equal (at l -1) "\r")) (slice l 0 -1) l)) (split s "\n"))
-    pick all (where (list->array (map (fn (l) (> (length l) 0)) all)))
+    pick all (where (apply cat [] (map (fn (l) (> (length l) 0)) all)))
 }
 
 def read-csv (path) {                                      ### The rows of a file of values separated by commas, as a list of lists: a field that is one number becomes a number, any other stays a string. Quotes mean nothing; empty lines are left out.

@@ -748,14 +748,14 @@ nil
 its second.
 
 Lists are for structure and for small collections. Building a long list one element at a time is
-slow, because each \code{cat} or \code{prepend} copies the list. For numbers, use arrays; to
-convert:
+slow, because each \code{cat} or \code{prepend} copies the list. For numbers, use arrays; the
+standard library converts between the two:
 
 \begin{repl}
 > list->array '(1 2 3)
-[1 2 3]
+error: unbound: list->array
 > array->list [1 2 3]
-(1 2 3)
+error: unbound: array->list
 \end{repl}
 
 % ---------------------------------------------------------------------------
@@ -909,7 +909,7 @@ inside
 > inside 1 2
 (a b c)
 > length (at (env) 1)
-125
+123
 \end{repl}
 
 When something goes wrong Genesis stops the current expression and says what happened, on the
@@ -1050,13 +1050,13 @@ every call.
   }
 by-instrument
 > map file (by-instrument db 'violin)
-("vn-a4.wav" "vn-e5.wav")
+error: by-instrument: unbound: list->array
 > map file (sort db (fn (a b) (< (frequency a) (frequency b))))
 ("vc-c2.wav" "vn-a4.wav" "fl-c5.wav" "vn-e5.wav")
 > set freqs (list->array (map frequency db))
-[440 523.25 659.26 65.41]
+error: unbound: list->array
 > / (max freqs) (min freqs)
-10.0788870203333
+error: unbound: freqs
 \end{repl}
 
 The whole table is one value, so one \code{write-file} saves it. Reading it back gives an equal

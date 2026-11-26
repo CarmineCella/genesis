@@ -678,16 +678,6 @@ inline Val pick(List& a, Frame&) {
     }
     return is<Ptr>(a[0]) ? mk(std::move(l)) : Val{t};
 }
-inline Val array_to_list(List& a, Frame&) {
-    List r;
-    for (double d : arr(a[0])) r.push_back(num(d));
-    return mk(std::move(r));
-}
-inline Val list_to_array(List& a, Frame&) {  // the list must hold scalars
-    std::vector<double> v;
-    for (auto& x : lst(a[0])) v.push_back(scalar(x));
-    return vec(Array(v.data(), v.size()));
-}
 // max and min: the element that Op puts first; nan if any element is nan
 template <class Op> Val extreme(List& a, Frame&) {
     if (!arr(a[0]).size()) fail("empty array");
@@ -785,8 +775,6 @@ inline const Prim prims[] = {
     Prim{"at", "x i", at},              /// Element `i`; a negative `i` counts from the end.
     Prim{"pick", "x i", pick},          /// The elements at the indices in array `i`, as a sequence
                                         /// of the kind of `x`.
-    Prim{"array->list", "x", array_to_list},  /// The elements as a list.
-    Prim{"list->array", "l", list_to_array},  /// A list of numbers as an array.
     Prim{"where", "x", where},          /// The indices of the elements of an array that are not 0.
     P("sum", "x", return num(arr(a[0]).size() ? arr(a[0]).sum() : 0);),
         /// Sum of the elements; 0 for an empty array.

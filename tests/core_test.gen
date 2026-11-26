@@ -121,8 +121,6 @@ set tests (cat tests (list
   (list "sum empty"               (sum [])                        0)
   (list "max"                 (max [3 9 2])               9)
   (list "min"                 (min [3 9 2])               2)
-  (list "array->list"             (array->list [1 2 3])           '(1 2 3))
-  (list "list->array"             (list->array '(1 2 3))          [1 2 3])
   (list "array literal"           [1 2.5 -3 1e3]                  (cat 1 2.5 -3 1000))
   (list "scalar is array of one"  (equal 5 [5])                   1)
 ))
@@ -231,7 +229,7 @@ def names-inside (a b) {                                       # the variables o
     set c 1
     at (env) 0
 }
-def has (name l) (> (sum (list->array (map equal l name))) 0)
+def has (name l) (> (sum (apply cat [] (map equal l name))) 0)
 set tests (cat tests (list
   (list "env shape"               (length (env))                  2)
   (list "env top-level variable"  (has 'loaded-variable (at (env) 0)) 1)

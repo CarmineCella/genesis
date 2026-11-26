@@ -17,6 +17,9 @@ def println (x) {                                          ### Prints `x` and a 
     print x "\n"
     return x
 }
+def array->list (x) (map + x)                              ### [Conversions] The elements of an array as a list.
+def list->array (l) (apply cat [] l)                       ### A list of numbers, or of arrays, joined into one array.
+
 def prepend (x l) (cat (list x) l)                         ### [Lists] The list `l` with `x` in front.
 def first (l) (if (< (length l) 1) nil (at l 0))           ### The first element, or `nil` if there is none.
 def rest (l) (if (< (length l) 2) nil (slice l 1))         ### Everything but the first element, or `nil` if nothing is left.
