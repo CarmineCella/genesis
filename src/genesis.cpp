@@ -41,7 +41,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (interactive) {
-        std::cout << "[genesis, v" VERSION "]  help lists the functions, Ctrl-D leaves\n\n";
+        std::cout << "[genesis, v" VERSION "]\n\n";
+		std::cout << "help lists the functions, Ctrl-D leaves\n\n";
         genesis::repl(env);
     }
 }
