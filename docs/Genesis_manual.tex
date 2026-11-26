@@ -755,14 +755,11 @@ convert:
 % ---------------------------------------------------------------------------
 \section{Applying functions to sequences}\label{sec:applying}
 
-\code{map} calls a function on each element of a sequence and gives the list of results. Given
-several sequences it walks them together.
+\code{map} calls a function on each element of a sequence and gives the list of results.
 
 \begin{repl}
 > map square '(1 2 3)
 (1 4 9)
-> map + '(1 2 3) '(10 20 30)
-(11 22 33)
 > map length '("a" "bcd" "")
 (1 3 0)
 \end{repl}
@@ -780,9 +777,8 @@ scale-all
 error: fn: unbound: k
 \end{repl}
 
-The answer is to hand \code{k} to the function as an argument. \code{map} treats any sequence of
-length 1 as a constant and gives it to every call, in the same way that arithmetic broadcasts a
-single number:
+The answer is to hand \code{k} to the function as an argument. Whatever follows the sequence in
+a \code{map} is given, unchanged, to every call:
 
 \begin{repl}
 > def scale-all (l k) (map (fn (x k) (* x k)) l k)
@@ -793,9 +789,9 @@ scale-all
 (5 10 15)
 \end{repl}
 
-To pass something that is not a single number, such as a symbol or a table, wrap it in a
-one-element list: \code{map f l (list table)}. The same rule has a consequence to keep in mind:
-a list that happens to have exactly one element is also treated as a constant.
+The extra values may be of any kind: numbers, strings, lists or functions. \code{map} walks one
+sequence only. To combine two arrays element by element, use arithmetic, as in \code{(+ a b)}; to
+walk two lists together, use \code{build} with an index, described next.
 
 \subsection*{\code{build} and \code{apply}}
 
@@ -1037,12 +1033,12 @@ file
 Small named functions for the fields keep the rest of the code readable. Selecting the records of
 one instrument takes three steps: \code{map} asks each record whether it matches, which gives a
 list of ones and zeros; \code{where} turns that into the positions of the ones; \code{pick} takes
-the records at those positions. The name is wrapped in a list so that \code{map} hands it to
+the records at those positions. The name follows the sequence, so \code{map} hands it to
 every call.
 
 \begin{repl}
 > def by-instrument (db name) {
-      set match (map (fn (r name) (equal (instrument r) name)) db (list name))
+      set match (map (fn (r name) (equal (instrument r) name)) db name)
       pick db (where (list->array match))
   }
 by-instrument
@@ -1136,9 +1132,11 @@ genesis::load("my-file.gen", env);        // or: genesis::repl(env);
 \end{listing}
 
 \code{load} throws a \code{std::exception} carrying the error message. Numbers are read and
-written with a point whatever locale the host has set. A new primitive is one
-entry in the table \code{prims} in section 5 of the header: its name, its signature, and a
-function that receives the evaluated arguments. A comment starting with three slashes on the same
+written with a point whatever locale the host has set. A primitive is one
+entry in a table: its name, its signature, and a function that receives the evaluated arguments.
+The built-in ones are in the table \code{prims} in section 5 of the header. A host or a library
+keeps its own table of \code{genesis::Prim} and gives it to an interpreter, after \code{init},
+with \code{genesis::add(env, table)}; a name that is already taken is an error. A comment starting with three slashes on the same
 line is the text that appears for it in the Reference section of this manual.
 
 Genesis counts nested evaluations and stops with ``recursion too deep'' at 1000, which needs less

@@ -272,10 +272,9 @@ println (array->list [1 2 3])         # => (1 2 3)
 # map calls a function on each element and gives the list of results.
 
 println (map square '(1 2 3))         # => (1 4 9)
-println (map + '(1 2 3) '(10 20 30))  # => (11 22 33)
 
 # A function cannot see the variables around it, so pass extra values as
-# arguments: a sequence of length 1 is given to every call.
+# arguments: what follows the sequence is given to every call.
 println (map * '(1 2 3) 5)            # => (5 10 15)
 def scale-all (l k) (map (fn (x k) (* x k)) l k)
 println (scale-all '(1 2 3) 10)       # => (10 20 30)

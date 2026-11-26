@@ -133,12 +133,12 @@ inline size_t length(const Val& x) {  // of a list, a string or an array
     if (is<Num>(x)) return arr(x).size();
     fail("expected a list, a string or an array, got " + show(x));
 }
-inline size_t index(const Val& x, size_t limit, size_t wrap = 0) {  // an integer in [0, limit); -k counts back from wrap; NaN fails
-    double d = scalar(x);
-    if (d < 0) d += double(wrap);
-    if (!(d >= 0 && d < double(limit) && std::trunc(d) == d)) fail("index out of range: " + show(x));
-    return size_t(d);
+inline size_t index(double d, size_t limit, size_t wrap = 0) {  // an integer in [0, limit); -k counts back from wrap; NaN fails
+    double k = d < 0 ? d + double(wrap) : d;
+    if (!(k >= 0 && k < double(limit) && std::trunc(k) == k)) fail("index out of range: " + show(num(d)));
+    return size_t(k);
 }
+inline size_t index(const Val& x, size_t limit, size_t wrap = 0) { return index(scalar(x), limit, wrap); }
 inline bool equal(const Val& a, const Val& b) {  // structural equality; primitives by identity
     Guard g;
     if (a.v.index() != b.v.index()) return false;
@@ -406,16 +406,9 @@ inline Val item(const Val& x, size_t i) {  // element i of a list, a string or a
     if (is<std::string>(x)) return Val{std::string(1, str(x)[i])};
     return num(arr(x)[i]);
 }
-inline Val map(List& a, Frame& e) {  // (map f seq ...): f on the first elements, then the second ..., until the shortest ends;
-    size_t n = 1;                        // a sequence of length 1 is used at every step, as in array arithmetic
-    bool any = false;
-    for (size_t k = 1; k < a.size(); k++) if (size_t m = length(a[k]); m != 1) { n = any ? std::min(n, m) : m; any = true; }
-    List r(n);
-    for (size_t i = 0; i < n; i++) {
-        List args;
-        for (size_t k = 1; k < a.size(); k++) args.push_back(item(a[k], length(a[k]) == 1 ? 0 : i));
-        r[i] = call(a[0], args, e);
-    }
+inline Val map(List& a, Frame& e) {  // (map f seq extra...): the list of (f x extra...) for each element x of seq
+    List r(length(a[1]));
+    for (size_t i = 0; i < r.size(); i++) { List args(a.begin() + 1, a.end()); args[0] = item(a[1], i); r[i] = call(a[0], args, e); }
     return mk(std::move(r));
 }
 inline Val slice(List& a, Frame&) {  // (slice x start end? step?), end excluded: arrays, lists, strings
@@ -429,19 +422,20 @@ inline Val slice(List& a, Frame&) {  // (slice x start end? step?), end excluded
 inline Val cat(List& a, Frame&) {  // (cat x ...): all arrays, all lists or all strings
     if (is<std::string>(a[0])) { std::string r; for (auto& x : a) r += str(x); return Val{r}; }
     if (is<Ptr>(a[0])) { List r; for (auto& x : a) r.insert(r.end(), lst(x).begin(), lst(x).end()); return mk(std::move(r)); }
-    std::vector<double> v;
-    for (auto& x : a) v.insert(v.end(), std::begin(arr(x)), std::end(arr(x)));
-    return vec(Array(v.data(), v.size()));
+    size_t n = 0, k = 0;
+    for (auto& x : a) n += arr(x).size();
+    Array r(n);
+    for (auto& x : a) for (double d : arr(x)) r[k++] = d;
+    return vec(std::move(r));
 }
 inline Val at(List& a, Frame&) {  // (at x i): an element of an array, a list or a string; -1 is the last
     return item(a[0], index(a[1], length(a[0]), length(a[0])));
 }
 inline Val pick(List& a, Frame&) {  // (pick x i): the elements of x at the indices in array i, as a sequence of the type of x
     size_t n = length(a[0]);
-    auto at = [&](double d) { return index(num(d), n, n); };
-    if (is<Num>(a[0])) { Array r(arr(a[1]).size()); for (size_t k = 0; k < r.size(); k++) r[k] = arr(a[0])[at(arr(a[1])[k])]; return vec(std::move(r)); }
+    if (is<Num>(a[0])) { Array r(arr(a[1]).size()); for (size_t k = 0; k < r.size(); k++) r[k] = arr(a[0])[index(arr(a[1])[k], n, n)]; return vec(std::move(r)); }
     List l; std::string t;
-    for (double d : arr(a[1])) is<Ptr>(a[0]) ? l.push_back(lst(a[0])[at(d)]) : t.push_back(str(a[0])[at(d)]);
+    for (double d : arr(a[1])) is<Ptr>(a[0]) ? l.push_back(lst(a[0])[index(d, n, n)]) : t.push_back(str(a[0])[index(d, n, n)]);
     return is<Ptr>(a[0]) ? mk(std::move(l)) : Val{t};
 }
 inline Val array_to_list(List& a, Frame&) { List r; for (double d : arr(a[0])) r.push_back(num(d)); return mk(std::move(r)); }
@@ -469,7 +463,7 @@ inline const Prim prims[] = {
     C(">", std::greater<>), C(">=", std::greater_equal<>), C("/=", std::not_equal_to<>),  /// Greater than. | Greater than or equal. | Not equal.
     U("abs", std::fabs), U("sqrt", std::sqrt), U("exp", std::exp), U("log", std::log), U("floor", std::floor),  /// [Mathematics, element by element] Absolute value. | Square root. | e to the power `x`. | Natural logarithm. | Largest whole number not above `x`.
     U("sin", std::sin), U("cos", std::cos), U("tan", std::tan), U("atan", std::atan),  /// Sine (radians). | Cosine. | Tangent. | Arc tangent.
-    Prim{"range", "start? end step?", range}, Prim{"build", "n f ...", build}, Prim{"map", "f seq ...", map},  /// [Sequences: lists, strings, arrays] Numbers from `start` (0) up to, not including, `end`, by `step` (1). | `(f i ...)` for `i` from 0 to `n`-1: an array if all results are single numbers, else a list. | The list of `(f x ...)` for each element; a sequence of length 1 is given to every call.
+    Prim{"range", "start? end step?", range}, Prim{"build", "n f ...", build}, Prim{"map", "f seq ...", map},  /// [Sequences: lists, strings, arrays] Numbers from `start` (0) up to, not including, `end`, by `step` (1). | `(f i ...)` for `i` from 0 to `n`-1: an array if all results are single numbers, else a list. | The list of `(f x ...)` for each element `x` of `seq`; the other arguments are given to every call.
     Prim{"slice", "x start end? step?", slice}, Prim{"cat", "x ...", cat}, Prim{"at", "x i", at},  /// Elements from `start` up to, not including, `end`, by `step`. | The sequences joined; all of the same kind. | Element `i`; a negative `i` counts from the end.
     Prim{"pick", "x i", pick}, Prim{"array->list", "x", array_to_list}, Prim{"list->array", "l", list_to_array},  /// The elements at the indices in array `i`, as a sequence of the kind of `x`. | The elements as a list. | A list of numbers as an array.
     P("where", "x", std::vector<double> v; for (size_t i = 0; i < arr(a[0]).size(); i++) if (arr(a[0])[i] != 0) v.push_back(double(i));
@@ -511,11 +505,13 @@ inline const Prim prims[] = {
 #undef C
 
 // ------------------------------------------------------------- 6. interface
+template <class T> void add(Frame& env, const T& table) {  // gives an interpreter the primitives of a table, such as a library's
+    for (auto& p : table) if (!globals(env).m.emplace(p.name, Val{p}).second) fail(std::string("already defined: ") + p.name);
+}
 inline void init(Frame& env) {  // makes env the top level of a new interpreter: gives it its functions
     env.own = std::make_unique<Frame>();  // the functions: the primitives now, those made with def later
-    Frame& g = *env.own;
-    for (auto& p : prims) g.m[p.name] = Val{p};
-    env.up = &g;
+    env.up = env.own.get();
+    add(env, prims);
 }
 inline Val load(const std::string& name, Frame& env) {  // read and evaluate every statement of a file in env; the last value
     Guard guard;

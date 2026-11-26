@@ -130,7 +130,7 @@ genesis::load("stdlib.gen", env);       // optional: the standard library
 genesis::load("my-file.gen", env);      // or: genesis::repl(env);
 ```
 
-`load` throws a `std::exception` that carries the error message. A new primitive is one entry in the table `prims` of the header: its name, its signature and a function that receives the evaluated arguments.
+`load` throws a `std::exception` that carries the error message. A primitive is one entry in a table: its name, its signature and a function that receives the evaluated arguments. The table `prims` of the header holds the built-in ones; `genesis::add(env, table)` gives an interpreter those of a table of your own.
 
 ## Licence
 

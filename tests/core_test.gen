@@ -181,10 +181,11 @@ set tests (cat tests (list
   (list "map"                     (map twice '(1 2 3))            '(2 4 6))
   (list "map with fn"             (map (fn (x) (* x x)) '(1 2 3)) '(1 4 9))
   (list "map primitive"           (map sqrt '(4 9))               '(2 3))
-  (list "map two lists"           (map + '(1 2 3) '(10 20 30))    '(11 22 33))
-  (list "map shortest"            (map + '(1 2 3) '(10 20))       '(11 22))
-  (list "map with a constant"     (map * '(1 2 3) 5)              '(5 10 15))
-  (list "map constant in a list"  (map list '(1 2) (list 'k))     '((1 k) (2 k)))
+  (list "map with an extra"       (map * '(1 2 3) 5)              '(5 10 15))
+  (list "map with two extras"     (map list '(1 2) 'k "s")        '((1 k "s") (2 k "s")))
+  (list "map, a list as extra"    (map list '(1 2) '(a b))        '((1 (a b)) (2 (a b))))
+  (list "map, a function as extra" (map (fn (x f) (f x)) '(1 2) twice) '(2 4))
+  (list "map over one element"    (map list '(1) "ab")            '((1 "ab")))
   (list "map over an array"       (map twice [1 2 3])             '(2 4 6))
   (list "map over a string"       (map (fn (c) (cat c c)) "ab")   '("aa" "bb"))
   (list "map nil"                 (map twice nil)                 nil)
@@ -202,7 +203,7 @@ set tests (cat tests (list
   (list "apply"                   (apply + '(1 2 3))              6)
   (list "apply leading arguments" (apply add3 1 '(2 3))           6)
   (list "apply a fn"              (apply (fn (a b) (- a b)) '(10 3)) 7)
-  (list "apply as a value"        (map apply (list + *) (list '(2 3))) '(5 6))
+  (list "apply as a value"        (map apply (list + *) '(2 3)) '(5 6))
 ))
 
 # ------------------------------------------------------------------ text, files
@@ -236,7 +237,7 @@ def names-inside (a b) {                                       # the variables o
     set c 1
     at (env) 0
 }
-def has (name l) (> (sum (list->array (map equal l (list name)))) 0)
+def has (name l) (> (sum (list->array (map equal l name))) 0)
 set tests (cat tests (list
   (list "env shape"               (length (env))                  2)
   (list "env top-level variable"  (has 'loaded-variable (at (env) 0)) 1)
