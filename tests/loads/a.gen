@@ -1,0 +1,3 @@
+# a.gen -- loads b.gen, which loads a.gen again: an error.
+
+load "b.gen"

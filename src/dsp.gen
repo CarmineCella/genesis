@@ -1,0 +1,124 @@
+# dsp.gen -- the part of the signal library written in Genesis: units, generators, windows, spectra, filters.
+# Not loaded automatically: name it before your own files (genesis dsp.gen file.gen), or load "dsp.gen".
+# It needs nothing but the primitives.
+#
+### A signal is an array of samples; a signal of several channels is a list of arrays. Every function that takes a signal takes either:
+### given a list it works on each channel by itself and gives a list. A spectrum is the list `(re im)` of two arrays.
+### Frequencies are in Hz, and the sample rate is an argument wherever it is needed.
+
+def pi () 3.141592653589793                                ### [Units] The number pi; written `(pi)`.
+def channels? (x) (equal (type x) 'list)                   ### 1 if `x` is a list, as a signal of several channels is, else 0.
+def mtof (m) (if (channels? m) (map mtof m) (* 440 (pow 2 (/ (- m 69) 12))))                 ### The frequency of a MIDI note: 69 is 440 Hz.
+def ftom (f) (if (channels? f) (map ftom f) (+ 69 (* 12 (/ (log (/ f 440)) (log 2)))))      ### The MIDI note of a frequency.
+def atodb (a) (if (channels? a) (map atodb a) (* 20 (/ (log (abs a)) (log 10))))            ### An amplitude in decibels: 1 is 0 dB.
+def dbtoa (d) (if (channels? d) (map dbtoa d) (pow 10 (/ d 20)))                             ### Decibels as an amplitude.
+
+def rms (x) {                                              ### [Measures] The root of the mean of the squares; 0 for an empty signal.
+    if (channels? x) (return (map rms x))
+    if (= (length x) 0) 0 (sqrt (/ (sum (* x x)) (length x)))
+}
+def normalize (x peak) {                                   ### The signal scaled so that its largest sample, in absolute value, is `peak`; silence stays silence. Each channel by itself.
+    if (channels? x) (return (map normalize x peak))
+    if (= (length x) 0) (return x)
+    set top (max (abs x))
+    if (> top 0) (* x (/ peak top)) x
+}
+def mono (x) (if (channels? x) (/ (apply + x) (length x)) x)    ### One channel, the mean of all: the one function that joins the channels.
+
+def zeros (n) (* 0 (range n))                              ### [Generators] `n` zeros.
+def phasor (freq rate n) {                                 ### `n` samples of a ramp from 0 to 1 that starts again `freq` times a second; `freq` is a number, or an array of `n` to change in time.
+    if (channels? freq) (return (map phasor freq rate n))
+    if (> rate 0) nil (error "the rate must be above 0, got " rate)
+    set step (+ (zeros n) (/ freq rate))
+    set p (- (cumsum step) step)
+    - p (floor p)
+}
+def osc (freq rate n) (if (channels? freq) (map osc freq rate n) (sin (* 2 (pi) (phasor freq rate n))))    ### `n` samples of a sine wave of `freq` Hz; `freq` as for `phasor`.
+
+def hann (n) (- 0.5 (* 0.5 (cos (/ (* 2 (pi) (range n)) n))))      ### [Windows] The Hann window of `n` samples. The windows are periodic: the sample after the last would be the first.
+def hamming (n) (- 0.54 (* 0.46 (cos (/ (* 2 (pi) (range n)) n)))) ### The Hamming window.
+def blackman (n) {                                         ### The Blackman window.
+    set t (/ (* 2 (pi) (range n)) n)
+    + (- 0.42 (* 0.5 (cos t))) (* 0.08 (cos (* 2 t)))
+}
+
+def mag (s) {                                              ### [Spectra] The magnitudes of the spectrum `s`, which is `(re im)`. This and `phase` also take a list of spectra, as `stft` gives.
+    if (channels? (at s 0)) (return (map mag s))
+    sqrt (+ (* (at s 0) (at s 0)) (* (at s 1) (at s 1)))
+}
+def phase (s) (if (channels? (at s 0)) (map phase s) (atan2 (at s 1) (at s 0)))    ### The phases of a spectrum, from -pi to pi.
+def polar (m p) {                                          ### The spectrum `(re im)` that has the magnitudes `m` and the phases `p`; or the list of them, given two lists.
+    if (channels? m) (return (map (fn (i m p) (polar (at m i) (at p i))) (range (length m)) m p))
+    list (* m (cos p)) (* m (sin p))
+}
+def frames (x size hop) {                                  ### The signal cut in pieces of `size` samples, each starting `hop` samples after the one before, as a list of arrays; the last are filled with zeros.
+    if (channels? x) (return (map frames x size hop))
+    if (and (>= size 1) (>= hop 1)) nil (error "size and hop must be 1 or more")
+    if (> (* (/ (length x) hop) size) 1e8) (error "too many frames for the memory: use a larger hop")
+    set padded (cat x (zeros size))
+    map (fn (start padded size) (slice padded start (+ start size))) (range 0 (length x) hop) padded size
+}
+def stft (x size hop) {                                    ### The spectra of the frames of `x` under a Hann window, as a list of `(re im)`; `size` is even and `hop` at most `size`. Zeros come before the signal, so that every sample is in as many frames.
+    if (channels? x) (return (map stft x size hop))
+    if (and (= size (* 2 (floor (/ size 2)))) (<= hop size)) nil (error "size must be even, and hop at most size")
+    map (fn (frame window) (fft (* frame window))) (frames (cat (zeros (- size hop)) x) size hop) (hann size)
+}
+def istft (s hop) {                                        ### The signal from its `stft` made with the same `hop`; some zeros follow its end.
+    if (channels? (at (at s 0) 0)) (return (map istft s hop))
+    set size (* 2 (- (length (at (at s 0) 0)) 1))
+    if (<= hop size) nil (error "hop must be at most the size of a frame")
+    set window (hann size)
+    set y (overlap-add (map (fn (one window) (* (ifft (at one 0) (at one 1)) window)) s window) hop)
+    set weight (overlap-add (map (fn (one squared) squared) s (* window window)) hop)
+    slice (/ y (+ weight (< weight 1e-9))) (- size hop)
+}
+def centroid (x rate) {                                    ### The centre of gravity of the spectrum of `x`, in Hz; 0 for silence.
+    if (channels? x) (return (map centroid x rate))
+    set m (mag (fft x))
+    if (> (sum m) 0) (/ (* (sum (* m (range (length m)))) rate) (* (sum m) (length x))) 0
+}
+
+def biquad (kind freq q rate) {                            ### [Filters] The coefficients `(b a)`, for `filter`, of the second-order filter of a `kind`: `'lowpass`, `'highpass`, `'bandpass`, `'notch` or `'allpass`, at `freq` Hz with quality `q`.
+    if (and (= (length (cat freq q rate)) 3) (> freq 0) (< freq (/ rate 2)) (> q 0)) nil (error "freq must be between 0 and half the rate, and q above 0")
+    set w (/ (* 2 (pi) freq) rate)
+    set c (cos w)
+    set alpha (/ (sin w) (* 2 q))
+    set a (cat (+ 1 alpha) (* -2 c) (- 1 alpha))
+    if (equal kind 'lowpass) (return (list (cat (/ (- 1 c) 2) (- 1 c) (/ (- 1 c) 2)) a))
+    if (equal kind 'highpass) (return (list (cat (/ (+ 1 c) 2) (- (+ 1 c)) (/ (+ 1 c) 2)) a))
+    if (equal kind 'bandpass) (return (list (cat alpha 0 (- alpha)) a))
+    if (equal kind 'notch) (return (list (cat 1 (* -2 c) 1) a))
+    if (equal kind 'allpass) (return (list (cat (- 1 alpha) (* -2 c) (+ 1 alpha)) a))
+    error "the kind is lowpass, highpass, bandpass, notch or allpass, got " kind
+}
+def lowpass (x freq rate) (apply filter (cat (biquad 'lowpass freq 0.7071067811865476 rate) (list x)))      ### `x` without what is above `freq` Hz: 12 dB an octave.
+def highpass (x freq rate) (apply filter (cat (biquad 'highpass freq 0.7071067811865476 rate) (list x)))    ### `x` without what is below `freq` Hz: 12 dB an octave.
+def bandpass (x freq q rate) (apply filter (cat (biquad 'bandpass freq q rate) (list x)))                   ### `x` around `freq` Hz; a larger `q` is a narrower band.
+def fir (n freq rate) {                                    ### `n` coefficients of a lowpass filter at `freq` Hz, a sinc under a Hann window, with a gain of 1 at 0 Hz: for `conv`, or as the `b` of `filter` with 1 as `a`.
+    if (and (= (length (cat n freq rate)) 3) (>= n 1) (= n (floor n)) (> freq 0) (< freq (/ rate 2))) nil (error "n must be a whole number, 1 or more, and freq between 0 and half the rate")
+    set t (- (range n) (/ (- n 1) 2))
+    set w (/ (* 2 (pi) freq) rate)
+    set centre (= t 0)
+    set h (* (/ (+ (sin (* w t)) (* centre w)) (+ t centre)) (slice (hann (+ n 1)) 1))
+    / h (sum h)
+}
+def delay (x d) (if (channels? x) (map delay x d) (interp x (- (range (length x)) d)))    ### `x` made `d` samples late, and as long as before; `d` need not be whole, and may be an array as long as `x`, to change in time.
+
+def hilbert (x) {                                          ### [Analysis] The signal with every one of its components a quarter of a period late: its Hilbert transform.
+    if (channels? x) (return (map hilbert x))
+    set s (fft x)
+    set k (range (length (at s 0)))
+    set keep (* (> k 0) (< k (/ (length x) 2)))
+    ifft (* (at s 1) keep) (* (- (at s 0)) keep) (length x)
+}
+def envelope (x) {                                         ### The amplitude of the signal at each sample: the magnitude of `x` and its Hilbert transform.
+    if (channels? x) (return (map envelope x))
+    set h (hilbert x)
+    sqrt (+ (* x x) (* h h))
+}
+def peaks (x threshold) {                                  ### The indices of the samples above `threshold` that are larger than the one before and not smaller than the one after.
+    if (channels? x) (return (map peaks x threshold))
+    if (< (length x) 3) (return [])
+    set m (slice x 1 -1)
+    + 1 (where (* (> m (slice x 0 -2)) (>= m (slice x 2)) (> m threshold)))
+}

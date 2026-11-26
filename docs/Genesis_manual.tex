@@ -52,14 +52,19 @@ this manual is about how to work with them:
   always makes a new value.
 \end{itemize}
 
-The whole language is one C++ header of about 550 lines (\code{genesis.h}), a short main program
-(\code{genesis.cpp}) and a small standard library written in Genesis itself (\code{stdlib.gen}).
+The interpreter is one C++ header (\code{core.h}). Two libraries add to it: \code{system}, for
+files and the operating system, and \code{dsp}, for sound and signals. Each is a header
+(\code{system.h}, \code{dsp.h}) with a part written in Genesis (\code{system.gen},
+\code{dsp.gen}). The header \code{genesis.h} brings the three together, and a short main program
+(\code{genesis.cpp}) makes the command \code{genesis} of them. A small standard library,
+\code{stdlib.gen}, is written in Genesis itself. This manual teaches the core; the libraries are
+described, function by function, in the Reference at the end.
 
 \subsection*{Building and starting}
 
 \begin{listing}
 make                  builds the program genesis
-sudo make install     copies it to /usr/local/bin, and stdlib.gen and this manual to ~/.genesis
+sudo make install     copies it to /usr/local/bin, and the .gen files and this manual to ~/.genesis
 \end{listing}
 
 \begin{listing}
@@ -69,9 +74,10 @@ genesis stdlib.gen a.gen       the same, with the standard library loaded first
 genesis -i stdlib.gen           runs the files, then starts the REPL
 \end{listing}
 
-The standard library is not loaded automatically: name it before your own files, or load it
-from the REPL. A file name is looked for in the current folder first and then in
-\code{\textasciitilde/.genesis}, which is where \code{make install} puts the library.
+The files written in Genesis are not loaded automatically: name them before your own files, or
+load them from the REPL. A file of code is looked for as it is named, then beside the file that
+loads it, and then in \code{\textasciitilde/.genesis}, which is where \code{make install} puts
+them.
 
 The REPL (read, evaluate, print loop) is the interactive prompt: you type a statement, Genesis
 prints its value. The examples in this manual are one REPL session, run through the interpreter
@@ -835,15 +841,15 @@ without its quotes.
 
 \subsection*{Data files}
 
-\code{write-file} saves any number of values to a file, one per line, with every digit needed to
-read numbers back exactly. \code{read-file} returns the values in a file as a list, without
-evaluating them. What is written comes back equal, with two exceptions: a primitive such as
-\code{+} is written as \code{<+>} and comes back as a symbol, and \code{nan}, the result of
-\code{(/ 0 0)}, comes back but is equal to nothing, not even to itself. A file that is missing,
-or is a folder, is an error.
+\code{write-file} saves one value to a file, with every digit needed to read numbers back
+exactly, and \code{read-file} returns the value in a file, without evaluating it. To save several
+values, save a list of them. What is written comes back equal, with one exception: \code{nan},
+the result of \code{(/ 0 0)}, comes back but is equal to nothing, not even to itself. A primitive
+such as \code{+} cannot be written. A file that is missing, is a folder, or holds no value or
+more than one, is an error. Both functions belong to the system library.
 
 \begin{repl}
-> write-file "notes.dat" [0.1 0.2 0.3] '(violin "A4" 440) "some text"
+> write-file "notes.dat" (list [0.1 0.2 0.3] '(violin "A4" 440) "some text")
 "notes.dat"
 > set saved (read-file "notes.dat")
 ([0.1 0.2 0.3] (violin "A4" 440) "some text")
@@ -851,13 +857,11 @@ or is a folder, is an error.
 (violin "A4" 440)
 \end{repl}
 
-The file is plain text, so you can also write such files by hand. A data file holds values, not
+The file is plain text, so you can also write such files by hand. A data file holds a value, not
 statements: a list in it is written with its parentheses.
 
 \begin{listing}
-[0.10000000000000001 0.20000000000000001 0.29999999999999999]
-(violin "A4" 440)
-"some text"
+([0.1 0.2 0.3] (violin "A4" 440) "some text")
 \end{listing}
 
 \subsection*{Code files}
@@ -867,8 +871,11 @@ global. Variables it sets at its top level belong to the place where \code{load}
 the top level they are shared with the code that loaded the file. Its value is the value of the
 last statement in the file, or of a \code{return} at its top level.
 
-A file name is looked for in the current folder first, then in \code{\textasciitilde/.genesis}.
-Putting a library there makes it available from anywhere.
+The name is looked for as it is given, then in the folder of the file that contains the
+\code{load}, then in \code{\textasciitilde/.genesis}. A library can therefore load its own parts
+wherever it is run from, and a library put in \code{\textasciitilde/.genesis} is available from
+anywhere. A file that loads itself, directly or through another, is an error. Data files are not
+searched for: \code{read-file} takes the path as it is.
 
 % ---------------------------------------------------------------------------
 \section{Errors and help}
@@ -902,7 +909,7 @@ inside
 > inside 1 2
 (a b c)
 > length (at (env) 1)
-73
+125
 \end{repl}
 
 When something goes wrong Genesis stops the current expression and says what happened, on the
@@ -1052,11 +1059,11 @@ by-instrument
 10.0788870203333
 \end{repl}
 
-Saving the table with one record per line uses \code{apply}, because \code{write-file} takes the
-values as separate arguments. Reading it back gives an equal table.
+The whole table is one value, so one \code{write-file} saves it. Reading it back gives an equal
+table.
 
 \begin{repl}
-> apply write-file "db.dat" db
+> write-file "db.dat" db
 "db.dat"
 > equal (read-file "db.dat") db
 1
@@ -1119,8 +1126,8 @@ Deep recursion is fine & Tail calls are free; other recursion stops at about fiv
 % ---------------------------------------------------------------------------
 \section{Using Genesis from C++}
 
-The interpreter is a header, and everything in it is in the namespace \code{genesis}. A host
-program needs four lines:
+Genesis is made of headers, and everything in them is in the namespace \code{genesis}. With
+\code{genesis.h}, which includes the core and both libraries, a host program needs four lines:
 
 \begin{listing}
 #include "genesis.h"
@@ -1134,7 +1141,9 @@ genesis::load("my-file.gen", env);        // or: genesis::repl(env);
 \code{load} throws a \code{std::exception} carrying the error message. Numbers are read and
 written with a point whatever locale the host has set. A primitive is one
 entry in a table: its name, its signature, and a function that receives the evaluated arguments.
-The built-in ones are in the table \code{prims} in section 5 of the header. A host or a library
+Those of the core are in the table \code{prims} in section 5 of \code{core.h}; each library has
+its own table, and \code{init} in \code{genesis.h} installs the three. A host that wants the core
+alone includes \code{core.h} and writes its own \code{init}. A host or a library
 keeps its own table of \code{genesis::Prim} and gives it to an interpreter, after \code{init},
 with \code{genesis::add(env, table)}; a name that is already taken is an error. A comment starting with three slashes on the same
 line is the text that appears for it in the Reference section of this manual.
@@ -1160,8 +1169,8 @@ in different threads at once.
 
 This section is written by \code{docs/reference.py} from the files in \code{src}: the tables
 of the C++ headers, and the definitions in the Genesis files. It therefore lists exactly the
-forms and functions that exist. Those defined in \code{stdlib.gen} are written in Genesis, are
-a good place to read real Genesis code, and exist only after that file has been loaded.
+forms and functions that exist. Those defined in the \code{.gen} files are written in Genesis,
+are a good place to read real Genesis code, and exist only after their file has been loaded.
 
 Each entry is shown as a call between parentheses, the way it is written as an argument; as a
 statement at the start of a line it is written without them. In a signature, a name followed by

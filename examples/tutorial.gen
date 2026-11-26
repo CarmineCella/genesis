@@ -301,9 +301,10 @@ print "a" "b" "c" "\n"                # => abc
 
 
 # ------------------------------------------------------------------ 12. files
-# write-file saves values, one per line, exactly; read-file gives them back as a list.
+# write-file saves one value, exactly; read-file gives it back. To save several
+# values, save a list of them. (More on files in examples/system_examples.gen.)
 
-write-file "tutorial.tmp" [0.1 0.2 0.3] '(violin "A4" 440) "some text"
+write-file "tutorial.tmp" (list [0.1 0.2 0.3] '(violin "A4" 440) "some text")
 set saved (read-file "tutorial.tmp")
 println (length saved)                # => 3
 println (at saved 0)                 # => [0.1 0.2 0.3]
@@ -315,8 +316,8 @@ println (at saved 1)                 # => (violin "A4" 440)
 #
 # Its functions become global, its top-level variables are shared with the
 # file that loaded it, and its value is the value of the last statement. A
-# return at the top level of a file ends the file. A file is looked for in the
-# current folder, then in ~/.genesis
+# return at the top level of a file ends the file. A file is looked for as it
+# is named, then beside the file that loads it, then in ~/.genesis
 
 
 # ----------------------------------------------------------- 13. errors, help

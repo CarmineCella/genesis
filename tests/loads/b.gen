@@ -1,0 +1,2 @@
+# b.gen -- loaded by a.gen, and loads it back.
+load "a.gen"

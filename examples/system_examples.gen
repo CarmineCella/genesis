@@ -1,0 +1,136 @@
+# system_examples.gen -- a tour of the system library: files, text, folders and the process.
+# Part of it is written in Genesis, so load that first: genesis src/system.gen examples/system_examples.gen
+# The comment after each line is what the line prints. It works in the folder
+# system-example.tmp, which it makes in the current folder and removes at the end.
+
+def println (x) {
+    print x "\n"
+    return x
+}
+
+# ----------------------------------------------------------------- 1. folders
+# A path is a string, with "/" between its parts on every system. A path that
+# does not start with "/" is relative to the current folder, which cwd gives.
+
+set dir "system-example.tmp"
+make-dir (join (list dir "takes") "/")        # makes the folders above it too
+println (dir? dir)                            # => 1
+println (file? dir)                           # => 0
+println (exists? "no-such-file")              # => 0
+println (list-dir dir)                        # => ("takes")
+
+# Paths are taken apart and put together as strings.
+println (join (list dir "takes" "one.wav") "/")    # => system-example.tmp/takes/one.wav
+println (basename "sounds/takes/one.wav")     # => one.wav
+println (dirname "sounds/takes/one.wav")      # => sounds/takes
+println (extension "sounds/takes/one.wav")    # => wav
+
+
+# ----------------------------------------------------------- 2. text in files
+# A file is read or written whole: there is nothing to open or to close.
+
+set notes (join (list dir "notes.txt") "/")
+write-text notes "first line\n"
+append-text notes "second line\n"
+println (read-text notes)                     # => first line
+                                              # => second line
+                                              # =>
+println (file-size notes)                     # => 23
+println (lines (read-text notes))             # => ("first line" "second line")
+
+# split cuts a string at a separator, or into words; join does the opposite.
+println (split "a,b,,c" ",")                  # => ("a" "b" "" "c")
+println (split "  the quick   fox ")          # => ("the" "quick" "fox")
+println (join '("the" "quick" "fox") " ")     # => the quick fox
+
+# numbers reads the numbers in a string into an array.
+println (numbers "440 1e3, 0.5; -2")          # => [440 1000 0.5 -2]
+println (sum (numbers "1 2 3 4"))             # => 10
+
+
+# ---------------------------------------------------------- 3. values in files
+# write-file writes one value so that read-file gives back an equal one: every
+# number with all its digits, every element of an array.
+
+set table (list '(violin 196) '(viola 131) (list "third" (/ 1 3)) (range 0 1 0.25))
+set saved (join (list dir "table.dat") "/")
+write-file saved table
+println (read-text saved)                     # => ((violin 196) (viola 131) ("third" 0.3333333333333333) [0 0.25 0.5 0.75])
+                                              # =>
+println (equal (read-file saved) table)       # => 1
+
+# repr and parse do the same with a string instead of a file. What is read is
+# data: it is not evaluated.
+println (repr (list 0.1 "two" 'three))        # => (0.1 "two" three)
+println (parse "(+ 1 2)")                     # => (+ 1 2)
+println (at (parse "(a (b c))") 1)            # => (b c)
+
+# A table of numbers and names for other programs is a file of values
+# separated by commas.
+set csv (join (list dir "table.csv") "/")
+write-csv csv (list '("note" "hz") (list "A4" 440) (list "C5" 523.25))
+println (read-text csv)                       # => note,hz
+                                              # => A4,440
+                                              # => C5,523.25
+                                              # =>
+println (read-csv csv)                        # => (("note" "hz") ("A4" 440) ("C5" 523.25))
+
+# Any file is also an array of bytes.
+write-raw (join (list dir "bytes") "/") [72 105 33]
+println (read-text (join (list dir "bytes") "/"))    # => Hi!
+println (read-raw notes)                      # => [102 105 114 115 116 32 108 105 110 101 10 115 101 99 111 110 100 32 108 105 110 101 10]
+
+
+# ------------------------------------------------- 4. copying, finding, removing
+copy-file notes (join (list dir "takes" "copy.txt") "/")
+rename saved (join (list dir "takes" "table.dat") "/")
+println (find-files dir "txt")                # => ("system-example.tmp/notes.txt" "system-example.tmp/takes/copy.txt")
+println (length (find-files dir nil))         # => 5
+
+# Nothing is replaced or removed by accident: copying or renaming onto a file
+# that is there is an error, and remove takes one file, or one empty folder.
+println (try (copy-file notes csv) why "not copied")    # => not copied
+println (try (remove dir) why "not removed")  # => not removed
+map remove (find-files dir nil)
+remove (join (list dir "takes") "/")
+remove dir
+println (exists? dir)                         # => 0
+
+# Every failure is an error with the reason, which try can catch.
+println (try (read-text "no-such-file") why why)    # => read-text: cannot open no-such-file
+
+
+# ---------------------------------------------------------------- 5. the process
+# args gives the words that follow -- on the command line:
+#
+#     genesis src/system.gen my-program.gen -- take1.wav 0.5
+#
+# makes (args) the list ("take1.wav" "0.5"). Here there are none.
+println (args)                                # => nil
+
+# getenv reads a variable of the environment, or gives nil.
+println (type (getenv "PATH"))                # => string
+println (getenv "NO_SUCH_VARIABLE_HERE")      # => nil
+
+# clock is for measuring how long something takes; time and date say when.
+set start (clock)
+sleep 0.01
+println (>= (- (clock) start) 0.01)           # => 1
+println (length (date))                       # => 19
+println (length (date 86400))                 # => 19        a day after the start of 1970, in your time zone
+
+# input reads a line that the user types, and exit ends the program with a
+# status, as in
+#
+#     set name (input "your name: ")
+#     if (equal name nil) (exit 1)
+#
+# run starts another program and waits for it. It is refused unless genesis
+# was started with the option -x. The words go to the program as they are: no
+# shell reads them.
+#
+#     run "ls" '("-l" "sounds")       gives (0 "total 12\n...")
+
+println "end of the tour"                     # => end of the tour
+
+# eof

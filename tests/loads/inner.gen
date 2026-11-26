@@ -1,0 +1,3 @@
+# inner.gen -- loaded by outer.gen; also loaded twice in a row by the test.
+
+quote inner

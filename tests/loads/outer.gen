@@ -1,0 +1,4 @@
+# outer.gen -- loads a file of its own folder by its bare name, wherever the current folder is.
+
+set from-inner (load "inner.gen")
+list (quote outer) from-inner

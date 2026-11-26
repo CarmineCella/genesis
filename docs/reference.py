@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """reference.py -- writes the Reference section of the Genesis manual from the sources.
 
-    python3 docs/reference.py src/*.h src/*.gen > docs/reference.tex
+    python3 docs/reference.py src/core.h src/stdlib.gen ... > docs/reference.tex
+
+The files are listed in the order given. A file with no entries, such as a header that only
+includes others, is left out.
 
 In a Genesis file (.gen) it reads every def name (params) ... that starts a line; the text
 of the entry is the comment that starts with three hash signs on that line.
@@ -17,6 +20,7 @@ begins. One comment serves all the entries of its line: either one text for each
 by " | ", or a single text for all of them. A comment on a line with no entry continues the
 text of the line before. [Title] at the start of a comment opens a group of entries. Words
 between `backquotes` are set as code. An entry with no text is listed, and reported on stderr.
+A comment of this kind before the first entry of a file is the introduction of its section.
 """
 import re
 import sys
@@ -56,7 +60,8 @@ def group_of(doc):
 
 
 def defuns(path):
-    """The functions of one Genesis file, in order: dicts with kind, name, sig, text, group."""
+    """The functions of one Genesis file, in order: dicts with kind, name, sig, text, group.
+    A comment before the first of them is given as an entry of kind intro."""
     out = []
     for line in path.read_text().splitlines():
         source, _, doc = line.partition('###')
@@ -65,6 +70,8 @@ def defuns(path):
             out.append(dict(kind='function', name=m.group(1), sig=' '.join(m.group(2).split()), text=doc, group=group))
         elif doc and out:                         # a comment alone: more text for the function above
             out[-1]['text'] = (out[-1]['text'] + ' ' + doc).strip()
+        elif doc:
+            out.append(dict(kind='intro', name='', sig='', text=doc, group=None))
     return out
 
 
@@ -114,17 +121,23 @@ def entries(path):
         elif doc and last:                        # a comment alone: more text for the entries above
             for e in last:
                 e['text'] = (e['text'] + ' ' + doc).strip()
+        elif doc:
+            last = [dict(kind='intro', name='', sig='', text=doc, group=None)]
+            out += last
     return out
 
 
 def main(paths):
     print('% Written by docs/reference.py from the sources in src. Do not edit: run "make docs".')
     missing = 0
-    for path in sorted((Path(p) for p in paths), key=lambda p: (p.suffix != '.h', p.name)):   # headers first
+    for path in (Path(p) for p in paths):
         found = entries(path) if path.suffix == '.h' else defuns(path)
-        if not found:
+        if not any(e['kind'] != 'intro' for e in found):
             continue
         print(f'\n\\subsection{{Defined in \\code{{{code(path.name)}}}}}')
+        for e in found:
+            if e['kind'] == 'intro':
+                print('\n' + prose(e['text']))
         for kind, title in (('form', 'Special forms'), ('function', 'Functions')):
             rows = [e for e in found if e['kind'] == kind]
             if not rows:

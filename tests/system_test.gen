@@ -1,0 +1,197 @@
+# system_test.gen -- the system library against the values it should give.
+# Run it as make test does, from the folder above: ./genesis -x src/system.gen tests/system_test.gen -- one "two words"
+# It writes in the folder tests/system-test.tmp, which it removes at the end, starts child.gen with run, and loads
+# the files of the folder loads.
+
+def starts (s head) (and (>= (length s) (length head)) (equal (slice s 0 (length head)) head))
+def round-trip (x) {
+    write-file "tests/system-test.tmp/value" x
+    equal (read-file "tests/system-test.tmp/value") x
+}
+def removed (path) {                                        # removes, and says whether it is gone
+    remove path
+    exists? path
+}
+try (map remove (find-files "tests/system-test.tmp" nil)) why nil  # what an earlier run that failed may have left
+try (remove "tests/system-test.tmp/sub/deep") why nil
+try (remove "tests/system-test.tmp/sub") why nil
+try (remove "tests/system-test.tmp") why nil
+set tests nil
+
+# ------------------------------------------------------------------- folders
+set tests (cat tests (list
+  (list "make-dir"                (make-dir "tests/system-test.tmp/sub/deep")   "tests/system-test.tmp/sub/deep")
+  (list "make-dir again"          (make-dir "tests/system-test.tmp/sub")        "tests/system-test.tmp/sub")
+  (list "dir?"                    (list (dir? "tests/system-test.tmp") (dir? "tests/child.gen") (dir? "no-such")) '(1 0 0))
+  (list "file?"                   (list (file? "tests/system-test.tmp") (file? "tests/child.gen") (file? "no-such")) '(0 1 0))
+  (list "exists?"                 (list (exists? "tests/system-test.tmp") (exists? "tests/child.gen") (exists? "no-such")) '(1 1 0))
+  (list "list-dir"                (list-dir "tests/system-test.tmp")            '("sub"))
+  (list "list-dir here"           (equal (list-dir) (list-dir "."))       1)
+  (list "list-dir is sorted"      (starts (list-dir "tests") '("child.gen" "core_test.gen")) 1)
+  (list "cwd"                     (dir? (join (list (cwd) "tests/loads") "/")) 1)
+  (list "cd"                      (do (cd "tests/system-test.tmp") (set inside (basename (cwd))) (cd "../..") (list inside (dir? "tests/system-test.tmp"))) '("system-test.tmp" 1))
+  (list "error: list-dir"         (starts (try (list-dir "no-such") m m) "list-dir: cannot list no-such: ") 1)
+  (list "error: list-dir of a file" (starts (try (list-dir "tests/child.gen") m m) "list-dir: cannot list tests/child.gen: ") 1)
+  (list "error: cd"               (starts (try (cd "no-such") m m) "cd: cannot go to no-such: ") 1)
+  (list "error: make-dir on a file" (starts (try (make-dir "tests/child.gen/x") m m) "make-dir: cannot make tests/child.gen/x: ") 1)
+  (list "error: empty name"       (try (dir? "") m m)                     "dir?: invalid file name: \"\"")
+  (list "error: name is not a string" (try (file? 'a) m m)                "file?: expected a string, got a")
+))
+
+# ---------------------------------------------------------------- whole files
+write-text "tests/system-test.tmp/a.txt" "one\ntwo\n"
+append-text "tests/system-test.tmp/a.txt" "three"
+write-file "tests/system-test.tmp/data" (list (range 0 1 0.1) '(violin "A4" 440 [0.1 0.2]) "a \"quoted\"\nline \\ end" (/ 1 3))
+set data (read-file "tests/system-test.tmp/data")
+set tests (cat tests (list
+  (list "write-text value"        (write-text "tests/system-test.tmp/b.txt" "") "tests/system-test.tmp/b.txt")
+  (list "read-text"               (read-text "tests/system-test.tmp/a.txt")     "one\ntwo\nthree")
+  (list "read-text empty"         (read-text "tests/system-test.tmp/b.txt")     "")
+  (list "write-text replaces"     (do (write-text "tests/system-test.tmp/b.txt" "long text") (write-text "tests/system-test.tmp/b.txt" "x") (read-text "tests/system-test.tmp/b.txt")) "x")
+  (list "file-size"               (file-size "tests/system-test.tmp/a.txt")     13)
+  (list "file-time"               (< (abs (- (file-time "tests/system-test.tmp/a.txt") (time))) 60) 1)
+  (list "write-file value"        (write-file "tests/system-test.tmp/value" 1)  "tests/system-test.tmp/value")
+  (list "read-file array, exact"  (at data 0)                             (range 0 1 0.1))
+  (list "read-file list"          (at data 1)                             '(violin "A4" 440 [0.1 0.2]))
+  (list "read-file string"        (at data 2)                             "a \"quoted\"\nline \\ end")
+  (list "read-file number, exact" (at data 3)                             (/ 1 3))
+  (list "round trip: numbers"     (round-trip (list 0.1 1e300 -1e-300 5e-324 123456789012345680 (/ 2 3))) 1)
+  (list "round trip: inf, nil, empty" (round-trip (list [inf -inf 0.1] nil [] "" (list nil))) 1)
+  (list "round trip: nan"         (str (do (write-file "tests/system-test.tmp/value" [1 nan]) (read-file "tests/system-test.tmp/value"))) "[1 nan]")
+  (list "round trip: code"        (round-trip '(def f (x) { if x 'a "b" }))  1)
+  (list "round trip: a long array" (round-trip (/ (range 1000) 7))        1)
+  (list "read-file is not evaluated" (do (write-text "tests/system-test.tmp/value" "(+ 1 2) # three") (read-file "tests/system-test.tmp/value")) '(+ 1 2))
+  (list "write-raw, read-raw"     (do (write-raw "tests/system-test.tmp/raw" [0 255 10 65]) (read-raw "tests/system-test.tmp/raw")) [0 255 10 65])
+  (list "read-raw of text"        (read-raw "tests/system-test.tmp/b.txt")      120)
+  (list "read-raw empty"          (do (write-raw "tests/system-test.tmp/raw" []) (read-raw "tests/system-test.tmp/raw")) [])
+  (list "copy-file"               (do (copy-file "tests/system-test.tmp/a.txt" "tests/system-test.tmp/c.txt") (read-text "tests/system-test.tmp/c.txt")) "one\ntwo\nthree")
+  (list "rename"                  (do (rename "tests/system-test.tmp/c.txt" "tests/system-test.tmp/d.txt") (list (exists? "tests/system-test.tmp/c.txt") (file? "tests/system-test.tmp/d.txt"))) '(0 1))
+  (list "error: read-file of two values" (do (write-text "tests/system-test.tmp/value" "1 2") (try (read-file "tests/system-test.tmp/value") m m)) "read-file: more than one value in tests/system-test.tmp/value")
+  (list "error: read-file of none" (do (write-text "tests/system-test.tmp/value" " # nothing\n") (try (read-file "tests/system-test.tmp/value") m m)) "read-file: no value in tests/system-test.tmp/value")
+  (list "error: read-file unfinished" (do (write-text "tests/system-test.tmp/value" "(1 2") (try (read-file "tests/system-test.tmp/value") m m)) "read-file: unexpected end of input")
+  (list "error: write-file of a primitive" (try (write-file "tests/system-test.tmp/value" (list 1 +)) m m) "write-file: a primitive has no written form: <+>")
+  (list "error: a folder is not a file" (list (try (read-file ".") m m) (try (read-text ".") m m) (try (read-raw ".") m m)) '("read-file: cannot open ." "read-text: cannot open ." "read-raw: cannot open ."))
+  (list "error: load of a folder" (try (load "tests") m m)                "load: cannot open tests")
+  (list "error: missing file"     (try (read-file "no-such-file.tmp") m m) "read-file: cannot open no-such-file.tmp")
+  (list "error: write in no folder" (try (write-text "no-such/x" "a") m m) "write-text: cannot write no-such/x")
+  (list "error: write on a folder" (try (write-file "tests/system-test.tmp" 1) m m) "write-file: cannot write tests/system-test.tmp")
+  (list "error: write-raw of 256" (try (write-raw "tests/system-test.tmp/raw" [1 256]) m m) "write-raw: a byte is a whole number from 0 to 255, got 256")
+  (list "error: write-raw of nan" (try (write-raw "tests/system-test.tmp/raw" (/ 0 0)) m m) "write-raw: a byte is a whole number from 0 to 255, got nan")
+  (list "error: copy onto a file" (starts (try (copy-file "tests/system-test.tmp/a.txt" "tests/system-test.tmp/d.txt") m m) "copy-file: cannot copy tests/system-test.tmp/a.txt: ") 1)
+  (list "error: copy of nothing"  (starts (try (copy-file "no-such" "tests/system-test.tmp/e.txt") m m) "copy-file: cannot copy no-such: ") 1)
+  (list "error: rename onto a file" (try (rename "tests/system-test.tmp/a.txt" "tests/system-test.tmp/d.txt") m m) "rename: cannot rename to tests/system-test.tmp/d.txt: it is there already")
+  (list "error: rename of nothing" (starts (try (rename "no-such" "tests/system-test.tmp/e.txt") m m) "rename: cannot rename no-such: ") 1)
+  (list "error: file-size of nothing" (starts (try (file-size "no-such") m m) "file-size: cannot measure no-such: ") 1)
+  (list "error: file-time of nothing" (starts (try (file-time "no-such") m m) "file-time: cannot date no-such: ") 1)
+  (list "error: remove of nothing" (try (remove "no-such") m m)           "remove: cannot remove no-such: there is no such file")
+  (list "error: remove a folder that is not empty" (list (starts (try (remove "tests/system-test.tmp") m m) "remove: cannot remove tests/system-test.tmp: ") (dir? "tests/system-test.tmp/sub/deep")) '(1 1))
+))
+
+# ----------------------------------------------------------------------- load
+set tests (cat tests (list
+  (list "load: beside the loading file, the current folder elsewhere" (load "tests/loads/outer.gen") '(outer inner))
+  (list "load: twice in a row"    (list (load "tests/loads/inner.gen") (load "tests/loads/inner.gen")) '(inner inner))
+  (list "error: a file that loads itself" (try (load "tests/loads/self.gen") m m) "tests/loads/self.gen:2: load: self.gen is already being loaded")
+  (list "error: two files that load each other" (try (load "tests/loads/a.gen") m m) "tests/loads/a.gen:3: b.gen:2: load: a.gen is already being loaded")
+  (list "load: nothing is left after an error" (list (try (load "tests/loads/self.gen") m m) (load "tests/loads/outer.gen")) '("tests/loads/self.gen:2: load: self.gen is already being loaded" (outer inner)))
+  (list "error: the same file by another spelling" (try (load "tests/../tests/loads/./self.gen") m m) "tests/../tests/loads/./self.gen:2: load: self.gen is already being loaded")
+  (list "error: load does not look beside the test for what is not there" (try (load "no-such.gen") m m) "load: cannot open no-such.gen")
+  (list "read-text does not search" (try (read-text "inner.gen") m m)     "read-text: cannot open inner.gen")
+))
+
+# ----------------------------------------------------------------------- text
+set tests (cat tests (list
+  (list "split words"             (split "  one two\nthree \n")            '("one" "two" "three"))
+  (list "split words of nothing"  (list (split "") (split " \n"))         '(nil nil))
+  (list "split"                   (split "a,b,,c" ",")                    '("a" "b" "" "c"))
+  (list "split at the ends"       (split ",a," ",")                       '("" "a" ""))
+  (list "split empty"             (split "" ",")                          '(""))
+  (list "split long separator"    (split "a--b-c" "--")                   '("a" "b-c"))
+  (list "split nothing found"     (split "abc" ",")                       '("abc"))
+  (list "numbers"                 (numbers "1 2.5, -3;1e3\n.5")           [1 2.5 -3 1000 0.5])
+  (list "numbers none"            (numbers " ")                           [])
+  (list "numbers one"             (numbers "42")                          42)
+  (list "numbers inf"             (numbers "inf -inf")                    [inf -inf])
+  (list "numbers nan"             (str (numbers "nan"))                   "nan")
+  (list "repr"                    (repr (list 0.1 "a\nb" 'c [1 2] nil (/ 1 3))) "(0.1 \"a\\nb\" c [1 2] nil 0.3333333333333333)")
+  (list "repr shows a whole array" (length (repr (range 300)))            1091)
+  (list "parse"                   (parse "(a \"b\" [1 2] 'c)")            '(a "b" [1 2] (quote c)))
+  (list "parse of repr"           (parse (repr '(1 (2 "x" [3 0.1]))))     '(1 (2 "x" [3 0.1])))
+  (list "parse is not evaluated"  (parse "{ f 1 }")                       '(do (f 1)))
+  (list "lines"                   (lines "a\r\n\nb c\n")                  '("a" "b c"))
+  (list "lines of nothing"        (lines "")                              nil)
+  (list "error: split, no separator" (try (split "abc" "") m m)           "split: the separator is empty")
+  (list "error: split a number"   (try (split 1) m m)                     "split: expected a string, got 1")
+  (list "error: numbers"          (try (numbers "1 two 3") m m)           "numbers: not a number: two")
+  (list "error: numbers, hex"     (try (numbers "0x10") m m)              "numbers: not a number: 0x10")
+  (list "error: numbers, half one" (try (numbers "1e") m m)               "numbers: not a number: 1e")
+  (list "error: numbers, too large" (try (numbers "1e999") m m)           "numbers: not a number: 1e999")
+  (list "error: parse of two"     (try (parse "1 2") m m)                 "parse: more than one value in the string")
+  (list "error: parse of none"    (try (parse "") m m)                    "parse: no value in the string")
+  (list "error: parse unbalanced" (try (parse ")") m m)                   "parse: unexpected )")
+  (list "error: repr of a primitive" (try (repr +) m m)                   "repr: a primitive has no written form: <+>")
+))
+
+# ---------------------------------------------------------------------- paths
+write-text "tests/system-test.tmp/sub/x.wav" ""
+write-text "tests/system-test.tmp/sub/deep/y.wav" ""
+write-text "tests/system-test.tmp/sub/deep/z" ""
+set rows (list '("name" "hz" "note") (list "a" 440 "A4") (list "third" (/ 1 3) "") [1 2.5 -3])
+set tests (cat tests (list
+  (list "join"                    (list (join '("a" "b" "c") "/") (join '("a") "/") (join nil "/")) '("a/b/c" "a" ""))
+  (list "basename"                (list (basename "a/b/c.wav") (basename "c.wav") (basename "a/") (basename "")) '("c.wav" "c.wav" "" ""))
+  (list "dirname"                 (list (dirname "a/b/c.wav") (dirname "c.wav") (dirname "/c.wav") (dirname "/a/c")) '("a/b" "" "/" "/a"))
+  (list "extension"               (list (extension "a/b.c/d.wav") (extension "x.tar.gz") (extension "a.b/c") (extension ".profile") (extension "a.")) '("wav" "gz" "" "" ""))
+  (list "find-files"              (find-files "tests/system-test.tmp/sub" "wav") '("tests/system-test.tmp/sub/deep/y.wav" "tests/system-test.tmp/sub/x.wav"))
+  (list "find-files, all"         (find-files "tests/system-test.tmp/sub" nil)  '("tests/system-test.tmp/sub/deep/y.wav" "tests/system-test.tmp/sub/deep/z" "tests/system-test.tmp/sub/x.wav"))
+  (list "find-files, none"        (find-files "tests/system-test.tmp/sub" "aif") nil)
+  (list "write-csv value"         (write-csv "tests/system-test.tmp/t.csv" rows) "tests/system-test.tmp/t.csv")
+  (list "write-csv text"          (read-text "tests/system-test.tmp/t.csv")     "name,hz,note\na,440,A4\nthird,0.3333333333333333,\n1,2.5,-3\n")
+  (list "read-csv"                (read-csv "tests/system-test.tmp/t.csv")      (list '("name" "hz" "note") (list "a" 440 "A4") (list "third" (/ 1 3) "") (list 1 2.5 -3)))
+  (list "read-csv, other line ends" (do (write-text "tests/system-test.tmp/t.csv" "a, 1\r\n\r\nb,1 2\r\n") (read-csv "tests/system-test.tmp/t.csv")) (list (list "a" 1) (list "b" "1 2")))
+  (list "error: find-files"       (starts (try (find-files "no-such" nil) m m) "find-files > list-dir: cannot list no-such: ") 1)
+  (list "error: write-csv comma"  (try (write-csv "tests/system-test.tmp/t.csv" '(("a,b"))) m m) "fn > error: a field cannot hold a comma or the end of a line: a,b")
+  (list "error: write-csv field"  (try (write-csv "tests/system-test.tmp/t.csv" (list (list [1 2]))) m m) "fn > error: a field is a string or one number, got [1 2]")
+))
+
+# -------------------------------------------------------------------- process
+set before (clock)
+sleep 0.05
+set child (run "./genesis" '("tests/child.gen" "--" "a" "b c"))
+set tests (cat tests (list
+  (list "args"                    (args)                                  '("one" "two words"))
+  (list "getenv"                  (list (type (getenv "PATH")) (getenv "GENESIS_NO_SUCH_VARIABLE")) '(string nil))
+  (list "clock, sleep"            (and (>= (- (clock) before) 0.05) (< (- (clock) before) 5)) 1)
+  (list "sleep value"             (sleep 0)                               nil)
+  (list "time"                    (> (time) 1.7e9)                        1)
+  (list "date"                    (list (length (date)) (at (date) 4) (at (date 0) 0)) '(19 "-" "1"))
+  (list "run: status, output; the child's args and exit, and run refused there" child '(7 "(\"a\" \"b c\") run: not allowed: the host must turn it on (genesis -x)\n"))
+  (list "run without arguments"   (at (run "true") 0)                     0)
+  (list "run: no shell reads the words" (run "echo" '("$HOME" ";" "*")) '(0 "$HOME ; *\n"))
+  (list "run: the errors too"     (starts (at (run "ls" '("/no-such-folder")) 1) "ls: ") 1)
+  (list "error: run of nothing"   (starts (try (run "no-such-program-at-all") m m) "run: cannot run no-such-program-at-all: ") 1)
+  (list "error: run arguments"    (try (run "echo" '(1)) m m)             "run: expected a string, got 1")
+  (list "error: exit code"        (list (try (exit 256) m m) (try (exit -1) m m) (try (exit "a") m m)) '("exit: the code is a whole number from 0 to 255, got 256" "exit: the code is a whole number from 0 to 255, got -1" "exit: expected a number, got \"a\""))
+  (list "error: sleep"            (list (try (sleep -1) m m) (try (sleep (/ 0 0)) m m)) '("sleep: expected a time in seconds, 0 or more, got -1" "sleep: expected a time in seconds, 0 or more, got nan"))
+  (list "error: date"             (try (date 1e300) m m)                  "date: invalid time: 1e+300")
+))
+
+# ------------------------------------------------------------------ cleaning
+set tests (cat tests (list
+  (list "remove files"            (do (map removed (find-files "tests/system-test.tmp" nil)) (find-files "tests/system-test.tmp" nil)) nil)
+  (list "remove folders"          (map removed '("tests/system-test.tmp/sub/deep" "tests/system-test.tmp/sub" "tests/system-test.tmp")) '(0 0 0))
+))
+
+# ------------------------------------------------------------------- runner
+set failed 0
+set i 0
+while (< i (length tests)) {
+    set one (at tests i)
+    if (equal (at one 1) (at one 2)) nil {
+        set failed (+ failed 1)
+        print (str "FAIL  " (at one 0) ":  got " (list (at one 1)) "  expected " (list (at one 2)) "\n")
+    }
+    set i (+ i 1)
+}
+print (str (length tests) " tests, " failed " failed\n")
+if (> failed 0) (error failed " test(s) failed")

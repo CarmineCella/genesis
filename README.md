@@ -1,6 +1,6 @@
 # Genesis
 
-Genesis is a small programming language in the Lisp family, built around arrays of numbers. The whole interpreter is one C++17 header of about 550 lines, with no dependencies beyond the standard library.
+Genesis is a small programming language in the Lisp family, built around arrays of numbers. The interpreter is one C++17 header, `src/core.h`, with no dependencies beyond the standard library; two more headers add a system library and a signal library.
 
 It is meant for numeric work, such as sound and signal processing, where most of the computing happens on whole arrays, and for people who want an interpreter small enough to read in one sitting and embed in their own program.
 
@@ -90,7 +90,7 @@ You need a C++17 compiler and `make`.
 ```sh
 make                 # builds the program genesis
 make test            # runs the tests
-sudo make install    # optional: copies genesis to /usr/local/bin, and stdlib.gen and the manual to ~/.genesis
+sudo make install    # optional: copies genesis to /usr/local/bin, and the .gen libraries and the manual to ~/.genesis
 ```
 
 ```sh
@@ -98,15 +98,38 @@ sudo make install    # optional: copies genesis to /usr/local/bin, and stdlib.ge
 ./genesis a.gen b.gen                # runs the files in order, then stops
 ./genesis src/stdlib.gen a.gen       # the same, with the standard library loaded first
 ./genesis -i src/stdlib.gen           # runs the files, then starts the prompt
+./genesis a.gen -- take1.wav 0.5      # the words after -- are not run: a.gen reads them with (args)
+./genesis -x a.gen                    # lets a.gen start other programs with run
 ```
 
-The standard library (`not`, `first`, `rest`, `sort`, `assoc`, `println` and others) is written in Genesis and is not loaded automatically: name it before your own files, or type `load "stdlib.gen"` at the prompt. A file is looked for in the current folder first, then in `~/.genesis`.
+The status of the program is 0, 1 after an error, or the code given to `exit`.
+
+The standard library (`not`, `first`, `rest`, `sort`, `assoc`, `println` and others) is written in Genesis and is not loaded automatically: name it before your own files, or type `load "stdlib.gen"` at the prompt. A file is looked for as it is named, then beside the file that loads it, then in `~/.genesis`.
 
 At the prompt, `help` lists every form and function, and `help 'name` shows how to call one. A line is always a call, so to see the value of a variable type `return x`.
+
+## The libraries
+
+Besides the core, the program has two libraries. Each is a header of primitives in C++ and a file written in Genesis, which is loaded like the standard library: named before your own files, or with `load`.
+
+- **System** (`src/system.h`, `src/system.gen`): whole files as text, as values or as bytes (`read-text`, `write-file`, `read-raw`), text (`split`, `numbers`, `parse`, `repr`), folders and paths (`list-dir`, `find-files`, `make-dir`, `remove`), tables (`read-csv`, `write-csv`) and the process (`args`, `getenv`, `exit`, `clock`, `date`, `run`). Every failure is an error message; nothing is replaced or removed without being asked.
+- **Signals** (`src/dsp.h`, `src/dsp.gen`): wav files of any number of channels, the Fourier transform of any length, filters, convolution and its inverse, resampling, generators, windows, envelopes and a phase vocoder that changes length, pitch and formants apart, and morphs two sounds (`pvoc`, `morph`, `whiten`). A signal is an array, or a list of arrays for several channels, and every function takes either.
+
+```sh
+./genesis src/system.gen examples/system_examples.gen    # the tour of the system library
+./genesis src/dsp.gen examples/dsp_examples.gen          # the tour of the signal library: writes dsp-example.wav
+```
+
+```
+> load "dsp.gen"
+> set w (read-wav "voice.wav")                       # (rate channel ...)
+> write-wav "slow.wav" (at w 0) (pvoc (slice w 1) 2 1 1)    # twice as long, the same pitch
+```
 
 ## Learning the language
 
 - **[examples/tutorial.gen](examples/tutorial.gen)** is a tour of the whole language as a runnable file, with the output of each line in a comment. Run it with `./genesis src/stdlib.gen examples/tutorial.gen`.
+- **[examples/system_examples.gen](examples/system_examples.gen)** and **[examples/dsp_examples.gen](examples/dsp_examples.gen)** do the same for the two libraries.
 - **The manual** explains the language step by step and ends with a reference of every form and function. Build it with `make docs`, which needs `python3` and `pdflatex` and writes `docs/Genesis_manual.pdf`. `make install` rebuilds it when both are present, and otherwise installs the manual that comes with the repository. The reference section is generated from the sources, so it always matches the interpreter.
 
 ## Editor support
@@ -122,7 +145,7 @@ cp -r editors/vscode ~/.vscode/extensions/genesis-language
 The interpreter is a header, and everything in it is in the namespace `genesis`:
 
 ```cpp
-#include "genesis.h"
+#include "genesis.h"                     // the core and both libraries; "core.h" alone is the language
 
 genesis::Frame env;                      // the top-level variables
 genesis::init(env);                      // creates the functions
@@ -130,7 +153,9 @@ genesis::load("stdlib.gen", env);       // optional: the standard library
 genesis::load("my-file.gen", env);      // or: genesis::repl(env);
 ```
 
-`load` throws a `std::exception` that carries the error message. A primitive is one entry in a table: its name, its signature and a function that receives the evaluated arguments. The table `prims` of the header holds the built-in ones; `genesis::add(env, table)` gives an interpreter those of a table of your own.
+`load` throws a `std::exception` that carries the error message. A primitive is one entry in a table: its name, its signature and a function that receives the evaluated arguments. The table `prims` of `core.h` holds the built-in ones, `system_prims` and `dsp_prims` those of the libraries; `genesis::add(env, table)` gives an interpreter those of a table of your own.
+
+A host decides what a program may do: `run` is refused until the host sets `genesis::allow_run`, `(args)` gives `genesis::script_args`, and `exit` never ends the host: it throws a `genesis::Exit`, which carries the code.
 
 ## Licence
 

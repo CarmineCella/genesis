@@ -1,0 +1,52 @@
+# system.gen -- the part of the system library written in Genesis: paths, folders and tables of text.
+# Not loaded automatically: name it before your own files (genesis system.gen file.gen), or load "system.gen".
+# It needs nothing but the primitives. Paths are written with "/" on every system.
+
+def exists? (path) (or (file? path) (dir? path))           ### [Paths] 1 if `path` is a file or a folder, else 0.
+
+def join (parts sep) {                                     ### The strings of the list `parts` as one string, with `sep` between them: `(join (list dir name) "/")` is a path.
+    if (= (length parts) 0) (return "")
+    apply cat (slice (apply cat (map list parts sep)) 0 -1)
+}
+
+def basename (path) (at (split path "/") -1)               ### The last part of a path: the name without its folders.
+
+def dirname (path) {                                       ### A path without its last part: the folder; `""` if the path names none.
+    set parts (split path "/")
+    if (and (= (length parts) 2) (equal (at parts 0) "")) "/" (join (slice parts 0 -1) "/")
+}
+
+def extension (path) {                                     ### What follows the last dot of the name, as in `"wav"`; `""` if the name has no dot after its first character.
+    set parts (split (basename path) ".")
+    if (or (< (length parts) 2) (and (= (length parts) 2) (equal (at parts 0) ""))) "" (at parts -1)
+}
+
+def find-files (dir ext) {                                 ### The paths of the files in `dir` and in the folders inside it, at any depth, whose extension is `ext`; all the files if `ext` is `nil`.
+    apply cat nil (map (fn (name dir ext) {
+        set path (join (list dir name) "/")
+        if (dir? path) (return (find-files path ext))
+        if (or (equal ext nil) (equal (extension path) ext)) (list path) nil
+    }) (list-dir dir) dir ext)
+}
+
+def lines (s) {                                            ### [Tables of text] The lines of a string, as a list of strings without their ends; empty lines are left out.
+    set all (map (fn (l) (if (and (> (length l) 0) (equal (at l -1) "\r")) (slice l 0 -1) l)) (split s "\n"))
+    pick all (where (list->array (map (fn (l) (> (length l) 0)) all)))
+}
+
+def read-csv (path) {                                      ### The rows of a file of values separated by commas, as a list of lists: a field that is one number becomes a number, any other stays a string. Quotes mean nothing; empty lines are left out.
+    map (fn (line) (map (fn (field) {
+        set n (try (numbers field) why [])
+        if (= (length n) 1) n field
+    }) (split line ","))) (lines (read-text path))
+}
+
+def write-csv (path rows) {                                ### Writes a list of rows, each a list of strings and numbers or an array, as lines of values separated by commas, the numbers exactly; gives `path`.
+    write-text path (cat (join (map (fn (row) (join (map (fn (field) {
+        set text (equal (type field) 'string)
+        if (or text (and (equal (type field) 'number) (= (length field) 1))) nil (error "a field is a string or one number, got " field)
+        set s (if text field (repr field))
+        if (> (+ (length (split s ",")) (length (split s "\n"))) 2) (error "a field cannot hold a comma or the end of a line: " s)
+        return s
+    }) row) ",")) rows) "\n") "\n")
+}

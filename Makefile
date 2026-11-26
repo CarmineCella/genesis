@@ -14,9 +14,14 @@ VERSION := $(shell sed -n 's/^.define VERSION "\([^"]*\)".*/\1/p' src/genesis.cp
 MANUAL = docs/Genesis_manual.pdf
 LATEX = $(PDFLATEX) -interaction=nonstopmode -halt-on-error -jobname=Genesis_manual '\def\genesisversion{$(VERSION)}\input{Genesis_manual.tex}'
 
+# The libraries written in Genesis, installed beside the manual; and the sources the Reference is written from, in its
+# order (genesis.h only includes the others, and genesis_cpp11.h is an experiment: neither is listed)
+LIBS = $(wildcard src/stdlib.gen src/system.gen src/dsp.gen)
+DOCUMENTED = src/core.h src/system.h src/dsp.h $(LIBS)
+
 all: genesis
 
-genesis: src/genesis.cpp src/genesis.h
+genesis: src/genesis.cpp src/genesis.h src/core.h src/system.h src/dsp.h
 	$(CXX) $(CXXFLAGS) src/genesis.cpp -o genesis
 	$(OWN) genesis
 
@@ -26,30 +31,34 @@ install: genesis
 	 else echo "$(PDFLATEX) or python3 not found: the manual is not rebuilt"; fi
 	install -d "$(BINDIR)" "$(HOMEDIR)"
 	install -m 755 genesis "$(BINDIR)/genesis"
-	install -m 644 src/stdlib.gen "$(HOMEDIR)/stdlib.gen"
+	install -m 644 $(LIBS) "$(HOMEDIR)"
 	@if [ -f $(MANUAL) ]; then echo install -m 644 $(MANUAL) "$(HOMEDIR)/Genesis_manual.pdf"; install -m 644 $(MANUAL) "$(HOMEDIR)/Genesis_manual.pdf"; \
 	 else echo "no manual to install: build it with make docs"; fi
 	$(OWN) "$(HOMEDIR)"
 
 uninstall:
 	rm -f "$(BINDIR)/genesis"
-	rm -f "$(HOMEDIR)/stdlib.gen" "$(HOMEDIR)/Genesis_manual.pdf"
+	rm -f $(addprefix "$(HOMEDIR)"/,$(notdir $(LIBS))) "$(HOMEDIR)/Genesis_manual.pdf"
 	-rmdir "$(HOMEDIR)" 2>/dev/null || true
 
 # The manual: reference.tex is written from the sources, then LaTeX runs twice for the table of contents
 docs: $(MANUAL)
 
-docs/reference.tex: $(wildcard src/*.h src/*.gen) docs/reference.py
-	python3 docs/reference.py $(wildcard src/*.h src/*.gen) > $@.tmp && mv $@.tmp $@
+docs/reference.tex: $(DOCUMENTED) docs/reference.py
+	python3 docs/reference.py $(DOCUMENTED) > $@.tmp && mv $@.tmp $@
 	$(OWN) $@
 
 $(MANUAL): docs/Genesis_manual.tex docs/reference.tex src/genesis.cpp
 	cd docs && $(LATEX) >/dev/null && $(LATEX) >/dev/null || { tail -n 30 Genesis_manual.log; exit 1; }
 	$(OWN) docs/Genesis_manual.*
 
-# The core is tested alone; the standard library with itself loaded first
+# The core is tested alone; each library with its Genesis part loaded first. A test finds the files it loads beside itself.
+# The system test reads the words after --, and starts genesis itself with run, which -x allows
 test: genesis
-	cd tests && ../genesis core_test.gen && ../genesis ../src/stdlib.gen stdlib_test.gen
+	./genesis tests/core_test.gen
+	./genesis src/stdlib.gen tests/stdlib_test.gen
+	./genesis -x src/system.gen tests/system_test.gen -- one "two words"
+	./genesis src/dsp.gen tests/dsp_test.gen
 
 # The manual itself stays: it is kept in the repository. To rebuild it: make -B docs
 clean:

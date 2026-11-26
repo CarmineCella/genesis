@@ -1,6 +1,7 @@
 # core_test.gen -- every special form and primitive against the value it should give.
 # It uses nothing from the standard library: run it alone (genesis core_test.gen, or make test).
 # Errors are tested through try, which gives their message. It loads loaded.gen and returns.gen.
+# Files, apart from load, are tested in system_test.gen.
 
 def near (a b) (< (max (abs (- a b))) 1e-9)   # equal within rounding, for results that are not exact
 def with-block (x) {
@@ -200,29 +201,22 @@ set tests (cat tests (list
   (list "str shows a whole array" (length (str (range 300)))      1091)
   (list "number forms"            (list 1e3 .5 1. -2.5e-1 +4)     (list 1000 0.5 1 -0.25 4))
   (list "quoted def is data"      (at '(def a b) 0)               'def)
+  (list "# inside a name"         (list 'C#4 (length '(F#3 Bb2)) (str 'a#)) (list 'C#4 2 "a#"))  # a comment still ends the line
+  (list "# after a parenthesis"   (+ 1 (* 2 3))# no space needed here
+                                                                  7)
   (list "apply"                   (apply + '(1 2 3))              6)
   (list "apply leading arguments" (apply add3 1 '(2 3))           6)
   (list "apply a fn"              (apply (fn (a b) (- a b)) '(10 3)) 7)
   (list "apply as a value"        (map apply (list + *) '(2 3)) '(5 6))
 ))
 
-# ------------------------------------------------------------------ text, files
-write-file "genesis-test.tmp" (range 0 1 0.1) '(violin "A4" 440 [0.1 0.2]) "a \"quoted\"\nline" (/ 1 3)
-set data (read-file "genesis-test.tmp")
+# ------------------------------------------------------------------ text, load
 set tests (cat tests (list
   (list "str"                     (str "take " 3 ".wav")          "take 3.wav")
   (list "str values"              (str 'a [1 2] '(b "c") 0.5)     "a[1 2](b \"c\")0.5")
   (list "str empty"               (str)                           "")
   (list "print value"             (print "")                      "")
   (list "print several"           (print "" "")                   "")
-  (list "write-file value"        (write-file "genesis-test.tmp2") "genesis-test.tmp2")
-  (list "read-file count"         (length data)                   4)
-  (list "read-file array, exact"  (at data 0)                    (range 0 1 0.1))
-  (list "read-file list"          (at data 1)                    '(violin "A4" 440 [0.1 0.2]))
-  (list "read-file string"        (at data 2)                    "a \"quoted\"\nline")
-  (list "read-file number, exact" (at data 3)                    (/ 1 3))
-  (list "read-file not evaluated" (read-file "genesis-test.tmp2") nil)
-  (list "read-file of a def, inf" (do (write-file "genesis-test.tmp2" '(def f (x) x) [inf -inf 0.1]) (read-file "genesis-test.tmp2")) '((def f (x) x) [inf -inf 0.1]))
 ))
 
 set loaded (load "loaded.gen")
@@ -281,13 +275,11 @@ set tests (cat tests (list
   (list "error: arguments"        (try (twice 1 2) m m)           "twice: wrong number of arguments, expected (x)")
   (list "error: not a function"   (try (5 1) m m)                 "fn: not a function: 5")
   (list "error: empty array"      (try (max []) m m)          "max: empty array")
-  (list "error: a folder is not a file" (try (read-file ".") m m) "read-file: cannot open .")
-  (list "error: load of a folder" (try (load "..") m m)       "load: cannot open ..")
+  (list "error: load of a folder" (try (load "tests") m m)    "load: cannot open tests")
   (list "error: no stale primitive name" (try (do (try (at nil 3) m m) nosuch) m m) "unbound: nosuch")
   (list "error: hex is not a number" (try 0x10 m m)           "unbound: 0x10")
   (list "error: range"            (try (range 0 1 0) m m)         "range: invalid range")
   (list "error: cat kinds"        (try (cat '(1) "a") m m)        "cat: expected a list, got \"a\"")
-  (list "error: missing file"     (try (read-file "no-such-file.tmp") m m) "read-file: cannot open no-such-file.tmp")
 ))
 
 # ------------------------------------------------------------------- return

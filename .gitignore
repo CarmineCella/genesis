@@ -9,3 +9,6 @@ docs/*.toc
 docs/*.fdb_latexmk
 examples/*.tmp
 docs/*.gz
+*-example.tmp
+*-example.wav
+tutorial.tmp

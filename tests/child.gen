@@ -1,0 +1,6 @@
+# child.gen -- a program that system_test.gen starts with run: it prints its arguments, shows that it
+# may not start programs itself, and ends with the status 7.
+
+print (args) " " (try (run "true") why why) "\n"
+exit 7
+error "not reached"

@@ -1,0 +1,2 @@
+# self.gen -- a file that loads itself: an error, not an endless nest.
+load "self.gen"

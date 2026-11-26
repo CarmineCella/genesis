@@ -1,0 +1,157 @@
+# dsp_examples.gen -- a tour of the signal library: sound files, generators, spectra, filters, the phase vocoder.
+# Part of it is written in Genesis, so load that first: genesis src/dsp.gen examples/dsp_examples.gen
+# The comment after each line is what the line prints. At the end it writes the
+# short sound dsp-example.wav in the current folder.
+
+def println (x) {
+    print x "\n"
+    return x
+}
+def round (x) (if (channels? x) (map round x) (/ (floor (+ (* x 1000) 0.5)) 1000))    # to three decimals, for printing
+
+# ------------------------------------------------------------------ 1. signals
+# A signal is an array of samples. Frequencies are in Hz, and a function that
+# needs the sample rate takes it as an argument: nothing is assumed.
+
+set rate 44100
+set a (osc 440 rate rate)                     # one second of a sine wave at 440 Hz
+println (length a)                            # => 44100
+println (round (rms a))                       # => 0.707
+println (round (slice (osc 1 8 8) 0 5))       # => [0 0.707 1 0.707 0]
+
+# Units.
+println (mtof [69 81 60])                     # => [440 880 261.625565300599]
+println (round (ftom 880))                    # => 81
+println (round (atodb [1 0.5 0.1]))           # => [0 -6.021 -20]
+println (dbtoa -20)                           # => 0.1
+println (round (pi))                          # => 3.142
+
+# The frequency may change in time: an array with one value for each sample.
+# bpf draws such a curve through points, which are times and values in turn;
+# the times, in any unit, are stretched over the samples asked for.
+println (bpf [0 0 1 1 3 0] 7)                 # => [0 0.5 1 0.75 0.5 0.25 0]
+set glide (osc (bpf [0 220 1 880] rate) rate rate)
+set fade (bpf [0 0 0.05 1 0.8 1 1 0] rate)    # an envelope: up in 5% of the time, down in the last 20%
+set note (* a fade)
+
+# Noise and random numbers are the same every time when given a seed.
+println (round (rand 3 1))                    # => [0.134 0.136 0.451]
+println (equal (noise 100 7) (noise 100 7))   # => 1
+
+
+# ----------------------------------------------------------------- 2. channels
+# A signal of several channels is a list of arrays, one for each channel.
+# Every function that takes a signal takes either: given a list, it works on
+# each channel by itself and gives a list.
+
+set stereo (list a (* 0.5 glide))
+println (round (rms stereo))                  # => (0.707 0.354)
+println (map length (lowpass stereo 1000 rate))    # => (44100 44100)
+println (round (rms (mono stereo)))           # => 0.389
+println (round (max (abs (at (normalize stereo 1) 1))))    # => 1
+
+
+# ------------------------------------------------------------------ 3. spectra
+# A spectrum is a list of two arrays, the real and the imaginary parts, for the
+# frequencies from 0 to half the sample rate. The signal may have any length.
+
+println (fft [1 0 0 0 0 0 0 0])               # => ([1 1 1 1 1] [0 0 0 0 0])
+set spectrum (fft a)
+println (map length spectrum)                 # => (22051 22051)
+
+# With one second of sound the bins are 1 Hz apart: the sine is in bin 440.
+println (peaks (mag spectrum) 100)            # => 440
+println (round (at (mag spectrum) 440))       # => 22050
+println (round (centroid a rate))             # => 440
+
+# ifft goes back. A length that is odd must be given, since the bins do not say.
+println (round (ifft (at (fft [1 2 3 4]) 0) (at (fft [1 2 3 4]) 1)))        # => [1 2 3 4]
+println (round (ifft (at (fft [1 2 3]) 0) (at (fft [1 2 3]) 1) 3))          # => [1 2 3]
+
+# Work on a spectrum is arithmetic on its arrays: here everything above 500 Hz
+# is removed from a sound of two sines.
+set two (+ a (osc 2000 rate rate))
+set keep (< (range 22051) 500)
+set s (fft two)
+println (round (rms (- (ifft (* (at s 0) keep) (* (at s 1) keep)) a)))      # => 0
+
+# stft gives the spectra of short overlapping frames, istft the sound again.
+set frames-of-two (stft two 1024 256)
+println (length frames-of-two)                # => 176
+println (round (max (abs (- (slice (istft frames-of-two 256) 0 rate) two))))    # => 0
+
+
+# ------------------------------------------------------------------ 4. filters
+# filter is the general recursive filter, with the coefficients of the input
+# and of the output. Its answer to a single 1 shows what it does.
+
+set click (cat 1 (zeros 5))
+println (filter 1 [1 -0.5] click)             # => [1 0.5 0.25 0.125 0.0625 0.03125]
+println (filter [0.5 0.5] 1 click)            # => [0.5 0.5 0 0 0 0]
+
+# lowpass, highpass and bandpass are second-order filters built on it.
+println (round (rms (lowpass two 500 rate)))  # => 0.561
+println (round (rms (highpass two 5000 rate)))    # => 0.104
+
+# svf is a filter whose frequency and quality may move in time.
+set sweep (svf (noise rate 1) (bpf [0 200 1 8000] rate) 8 rate 'band)
+println (length sweep)                        # => 44100
+
+# conv is convolution; deconv undoes it.
+println (conv [1 2 3] [1 0.5])                # => [1 2.5 4 1.5]
+println (round (deconv [1 2.5 4 1.5] [1 0.5]))    # => [1 2 3]
+
+# Echoes: delay moves a sound later, comb feeds it back on itself.
+println (delay [1 2 3 4] 1)                   # => [0 1 2 3]
+println (delay [1 2 3 4] 0.5)                 # => [0.5 1.5 2.5 3.5]
+println (comb click 2 0.5 0)                  # => [1 0 0.5 0 0.25 0]
+
+
+# ------------------------------------------------------------- 5. sample rates
+# resample gives the same sound at another sample rate.
+set low (resample a rate 8000)
+println (length low)                          # => 8000
+println (peaks (mag (fft low)) 100)           # => 440
+
+
+# --------------------------------------------------------- 6. the phase vocoder
+# pvoc changes the length, the pitch and the formants of a sound, each without
+# the others: (pvoc x stretch pitch formant). 1 leaves a thing as it is.
+
+set voice (* fade (+ a (* 0.5 (osc 880 rate rate)) (* 0.3 (osc 1320 rate rate))))
+println (length (pvoc voice 2 1 1))           # => 88200          twice as long, the same pitch
+println (length (pvoc voice 1 1.5 1.5))       # => 44100          a fifth up, as long as before
+println (peaks (mag (fft (pvoc a 1 1.5 1.5))) 5000)    # => 660
+
+# Each of the three may be a curve: an array read along the sound, whatever its
+# length. Here the sound slows down to a third of its speed as it goes.
+set slowing (pvoc voice [1 3] 1 1)
+println (> (length slowing) 80000)            # => 1
+
+# morph goes between two sounds: (morph x y amp env). env moves the spectral
+# envelope from that of x to that of y, amp the detail under it. So this gives
+# the noise the formants of the voice:
+set breath (morph (noise rate 2) voice 0 1)
+println (length breath)                       # => 44100
+
+# whiten flattens the envelope of a sound.
+println (length (whiten voice 1))             # => 44100
+
+
+# ---------------------------------------------------------------- 7. sound files
+# write-wav takes the sample rate and a signal: an array, or a list of any
+# number of channels. read-wav gives the list of the rate and the channels.
+
+set tune (cat (* 0.5 note) (* 0.5 (normalize slowing 1)))
+set shadow (delay (lowpass tune 800 rate) 4410)       # a darker copy, a tenth of a second late
+write-wav "dsp-example.wav" rate (list tune shadow)
+println (wav-info "dsp-example.wav")          # => (44100 2 132018 32 float)
+
+set back (read-wav "dsp-example.wav")
+println (at back 0)                           # => 44100
+println (length (slice back 1))               # => 2
+println (round (max (abs (- (at back 1) tune))))    # => 0
+
+println "end of the tour: listen to dsp-example.wav"    # => end of the tour: listen to dsp-example.wav
+
+# eof
