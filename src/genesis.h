@@ -45,7 +45,7 @@ struct Frame {                    // a set of variables: one function call's, th
 
 // ------------------------------------------------------ 2. helper functions
 #ifndef MAX_DEPTH
-#define MAX_DEPTH 1000  // nested eval/read/print/load calls allowed; 1000 needs less than 1 MB of C++ stack
+#define MAX_DEPTH 512  // nested eval/read/print/load calls allowed; 512 needs less than 512 KB of C++ stack
 #endif
 inline const size_t LIMIT = 1 << 27;      // elements per array: 1 GB of doubles
 inline thread_local int depth = 0;                     // nested eval/read/print/load calls

@@ -626,7 +626,7 @@ done
 \end{repl}
 
 When work remains to be done after the inner call returns, each level does take space. Genesis
-allows about a thousand such levels and then stops with a clean error, never a crash.
+allows about five hundred such levels and then stops with a clean error, never a crash.
 
 \begin{repl}
 > def factorial (n) (if (< n 2) 1 (* n (factorial (- n 1))))
@@ -967,7 +967,7 @@ nil
 
 The handler runs in the same place as the \code{try}, so it sees the same variables. A call made
 inside the form of a \code{try} is not a tail call, because the \code{try} must stay in place to
-catch its error: a function that calls itself there is limited to about a thousand levels.
+catch its error: a function that calls itself there is limited to about five hundred levels.
 
 % ---------------------------------------------------------------------------
 \section{Two worked examples}
@@ -1112,7 +1112,7 @@ A parameter may be called \code{list} & It would hide the function \code{list} i
 \code{cons}, \code{car}, \code{cdr} walking down a list & Lists are immutable vectors. Use \code{at} and \code{length} in a loop, or \code{map}. \\
 \code{set!} or \code{setf} changing a structure & Nothing can be changed in place. Build a new value. \\
 Numbers and vectors are different things & A number is an array of length 1. \\
-Deep recursion is fine & Tail calls are free; other recursion stops at about a thousand levels. \\
+Deep recursion is fine & Tail calls are free; other recursion stops at about five hundred levels. \\
 \bottomrule
 \end{tabularx}
 
@@ -1139,8 +1139,8 @@ keeps its own table of \code{genesis::Prim} and gives it to an interpreter, afte
 with \code{genesis::add(env, table)}; a name that is already taken is an error. A comment starting with three slashes on the same
 line is the text that appears for it in the Reference section of this manual.
 
-Genesis counts nested evaluations and stops with ``recursion too deep'' at 1000, which needs less
-than 1 MB of C++ stack. Where the stack is larger, compile with for example
+Genesis counts nested evaluations and stops with ``recursion too deep'' at 512, which needs less
+than 512 KB of C++ stack, the smallest a thread usually gets. Where the stack is larger, compile with for example
 \code{-DMAX\_DEPTH=8000} to allow deeper recursion; on a thread with a smaller stack, set it
 lower.
 

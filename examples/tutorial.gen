@@ -196,8 +196,8 @@ println total                         # => 10
 def count-down (n) (if (> n 0) (count-down (- n 1)) 'done)
 println (count-down 100000)           # => done
 
-# Recursion that still has work to do after the call is limited to about a
-# thousand levels; beyond that Genesis stops with "recursion too deep".
+# Recursion that still has work to do after the call is limited to about
+# five hundred levels; beyond that Genesis stops with "recursion too deep".
 def factorial (n) (if (< n 2) 1 (* n (factorial (- n 1))))
 println (factorial 10)                # => 3628800
 
