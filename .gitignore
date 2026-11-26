@@ -12,3 +12,4 @@ docs/*.gz
 *-example.tmp
 *-example.wav
 tutorial.tmp
+docs/*.fls

@@ -17,11 +17,14 @@ def rms (x) {                                              ### [Measures] The ro
     if (channels? x) (return (map rms x))
     if (= (length x) 0) 0 (sqrt (/ (sum (* x x)) (length x)))
 }
-def normalize (x peak) {                                   ### The signal scaled so that its largest sample, in absolute value, is `peak`; silence stays silence. Each channel by itself.
-    if (channels? x) (return (map normalize x peak))
-    if (= (length x) 0) (return x)
-    set top (max (abs x))
-    if (> top 0) (* x (/ peak top)) x
+def peak (x) {                                             ### The largest sample of the signal, in absolute value, over all its channels; 0 for an empty signal.
+    if (channels? x) (return (max (apply cat 0 (map peak x))))
+    max (cat (abs x) 0)
+}
+def normalize (x level) {                                  ### The signal scaled so that its largest sample, in absolute value, is `level`; silence stays silence. Several channels are scaled by the same amount, so their balance is kept.
+    set top (peak x)
+    if (= top 0) (return x)
+    if (channels? x) (map * x (/ level top)) (* x (/ level top))
 }
 def mono (x) (if (channels? x) (/ (apply + x) (length x)) x)    ### One channel, the mean of all: the one function that joins the channels.
 
@@ -68,7 +71,7 @@ def istft (s hop) {                                        ### The signal from i
     set size (* 2 (- (length (at (at s 0) 0)) 1))
     if (<= hop size) nil (error "hop must be at most the size of a frame")
     set window (hann size)
-    set y (overlap-add (map (fn (one window) (* (ifft (at one 0) (at one 1)) window)) s window) hop)
+    set y (overlap-add (map (fn (one window) (* (ifft one) window)) s window) hop)
     set weight (overlap-add (map (fn (one squared) squared) s (* window window)) hop)
     slice (/ y (+ weight (< weight 1e-9))) (- size hop)
 }
@@ -109,7 +112,7 @@ def hilbert (x) {                                          ### [Analysis] The si
     set s (fft x)
     set k (range (length (at s 0)))
     set keep (* (> k 0) (< k (/ (length x) 2)))
-    ifft (* (at s 1) keep) (* (- (at s 0)) keep) (length x)
+    ifft (list (* (at s 1) keep) (* (- (at s 0)) keep)) (length x)
 }
 def envelope (x) {                                         ### The amplitude of the signal at each sample: the magnitude of `x` and its Hilbert transform.
     if (channels? x) (return (map envelope x))

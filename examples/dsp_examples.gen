@@ -48,7 +48,7 @@ set stereo (list a (* 0.5 glide))
 println (round (rms stereo))                  # => (0.707 0.354)
 println (map length (lowpass stereo 1000 rate))    # => (44100 44100)
 println (round (rms (mono stereo)))           # => 0.389
-println (round (max (abs (at (normalize stereo 1) 1))))    # => 1
+println (round (peak (normalize stereo 1)))   # => 1
 
 
 # ------------------------------------------------------------------ 3. spectra
@@ -65,15 +65,15 @@ println (round (at (mag spectrum) 440))       # => 22050
 println (round (centroid a rate))             # => 440
 
 # ifft goes back. A length that is odd must be given, since the bins do not say.
-println (round (ifft (at (fft [1 2 3 4]) 0) (at (fft [1 2 3 4]) 1)))        # => [1 2 3 4]
-println (round (ifft (at (fft [1 2 3]) 0) (at (fft [1 2 3]) 1) 3))          # => [1 2 3]
+println (round (ifft (fft [1 2 3 4])))                                      # => [1 2 3 4]
+println (round (ifft (fft [1 2 3]) 3))                                      # => [1 2 3]
 
 # Work on a spectrum is arithmetic on its arrays: here everything above 500 Hz
 # is removed from a sound of two sines.
 set two (+ a (osc 2000 rate rate))
 set keep (< (range 22051) 500)
 set s (fft two)
-println (round (rms (- (ifft (* (at s 0) keep) (* (at s 1) keep)) a)))      # => 0
+println (round (rms (- (ifft (list (* (at s 0) keep) (* (at s 1) keep))) a)))      # => 0
 
 # stft gives the spectra of short overlapping frames, istft the sound again.
 set frames-of-two (stft two 1024 256)

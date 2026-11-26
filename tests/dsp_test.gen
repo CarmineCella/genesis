@@ -4,7 +4,7 @@
 
 def near (a b tol) (and (= (length a) (length b)) (< (max (abs (- a b))) tol))     # equal within tol, for results that are not exact
 def impulse (n) (cat 1 (zeros (- n 1)))
-def round-trip (x n) (near (ifft (at (fft x) 0) (at (fft x) 1) n) x 1e-12)
+def round-trip (x n) (near (ifft (fft x) n) x 1e-12)
 def middle (x) (slice x (floor (/ (length x) 8)) (- (floor (/ (length x) 8))))    # a signal without its ends
 def loudest (x rate) {                                      # the frequency of the largest bin of a spectrum, in Hz
     set m (mag (fft (* x (hann (length x)))))
@@ -46,7 +46,8 @@ set tests (cat tests (list
   (list "normalize"               (normalize [1 -4 2] 1)                  [0.25 -1 0.5])
   (list "normalize silence, nothing" (list (normalize [0 0] 1) (normalize [] 1)) (list [0 0] []))
   (list "mono"                    (list (mono (list [1 2] [3 6])) (mono [1 2])) (list [2 4] [1 2]))
-  (list "units, measures by channel" (list (mtof (list 69 81)) (rms (list [3 -3] [1 1])) (normalize (list [1 2] [0 -4]) 1)) (list (list 440 880) (list 3 1) (list [0.5 1] [0 -1])))
+  (list "units, measures by channel" (list (mtof (list 69 81)) (rms (list [3 -3] [1 1])) (normalize (list [1 2] [0 -4]) 1)) (list (list 440 880) (list 3 1) (list [0.25 0.5] [0 -1])))
+  (list "peak"                    (list (peak [1 -4 2]) (peak (list [1 2] [0 -4] [])) (peak [])) '(4 4 0))
   (list "error: mono of channels that differ" (try (mono (list [1 2] [1 2 3])) m m) "mono > +: incompatible sizes")
 ))
 
@@ -97,8 +98,8 @@ set tests (cat tests (list
   (list "fft cuts and fills"      (list (fft [1 2 3 4] 2) (near (at (fft [1 1] 4) 0) [2 1 0] 1e-12)) (list (list [3 -1] [0 0]) 1))
   (list "ifft of fft"             (map (fn (n) (round-trip (rand n n) n)) [1 2 3 4 5 7 8 9 16 17 100 127 128 1000 1001]) '(1 1 1 1 1 1 1 1 1 1 1 1 1 1 1))
   (list "ifft of fft, long"       (list (round-trip (noise 65536 1) 65536) (round-trip (noise 100003 1) 100003)) '(1 1))
-  (list "ifft: an even length if none is given" (near (ifft (at (fft [1 2 3 4]) 0) (at (fft [1 2 3 4]) 1)) [1 2 3 4] 1e-12) 1)
-  (list "fft, ifft by channel"    (near (at (ifft (map at (fft (list [1 2 3 4] [5 6 7 8])) 0) (map at (fft (list [1 2 3 4] [5 6 7 8])) 1)) 1) [5 6 7 8] 1e-12) 1)
+  (list "ifft: an even length if none is given" (near (ifft (fft [1 2 3 4])) [1 2 3 4] 1e-12) 1)
+  (list "fft, ifft by channel"    (near (at (ifft (fft (list [1 2 3 4] [5 6 7 8]))) 1) [5 6 7 8] 1e-12) 1)
   (list "fft keeps the energy"    (near (sum (* chord chord)) (/ (- (* 2 (sum (pow (mag (fft chord)) 2))) (pow (at (mag (fft chord)) 0) 2) (pow (at (mag (fft chord)) -1) 2)) rate) 1e-6) 1)
   (list "atan2"                   (near (atan2 [1 1 -1 0] [1 -1 -1 -1]) (* (pi) [0.25 0.75 -0.75 1]) 1e-12) 1)
   (list "atan2 with one number"   (near (atan2 1 [1 0]) (* (pi) [0.25 0.5]) 1e-12) 1)
@@ -117,8 +118,9 @@ set tests (cat tests (list
   (list "error: fft of nothing"   (try (fft []) m m)                      "fft: a transform has from 1 to 16777216 points, got 0")
   (list "error: fft sizes"        (list (try (fft [1] 0) m m) (try (fft [1] 1e9) m m) (try (fft [1] 2.5) m m)) '("fft: n must be a whole number from 1 to 16777216, got 0" "fft: n must be a whole number from 1 to 16777216, got 1000000000" "fft: n must be a whole number from 1 to 16777216, got 2.5"))
   (list "error: fft too long"     (try (fft (zeros 16777217)) m m)        "fft: a transform has from 1 to 16777216 points, got 16777217")
-  (list "error: ifft sizes"       (list (try (ifft [1 2] [1]) m m) (try (ifft [] []) m m) (try (ifft [1 2 3] [0 0 0] 7) m m)) '("ifft: re and im must have the same length, 1 or more" "ifft: re and im must have the same length, 1 or more" "ifft: 3 bins do not make a signal of 7 samples"))
-  (list "error: ifft channels"    (try (ifft (list [1] [1]) (list [1])) m m) "ifft: the two signals must have the same number of channels")
+  (list "error: ifft sizes"       (list (try (ifft (list [1 2] [1])) m m) (try (ifft (list [] [])) m m) (try (ifft (list [1 2 3] [0 0 0]) 7) m m)) '("ifft: re and im must have the same length, 1 or more" "ifft: re and im must have the same length, 1 or more" "ifft: 3 bins do not make a signal of 7 samples"))
+  (list "error: ifft of what is not a spectrum" (list (try (ifft [1 2]) m m) (try (ifft (list [1])) m m) (try (ifft nil) m m)) '("ifft: expected a list, got [1 2]" "ifft: a spectrum is a list of two arrays, re and im, got (1)" "ifft: a spectrum is a list of two arrays, re and im, got nil"))
+  (list "ifft of the frames of a stft" (near (at (ifft (stft (osc 440 44100 4096) 1024 256)) 3) (at (map (fn (s) (ifft s)) (stft (osc 440 44100 4096) 1024 256)) 3) 1e-12) 1)
   (list "error: atan2 sizes"      (try (atan2 [1 2] [1 2 3]) m m)         "atan2: incompatible sizes")
   (list "error: frames, stft"     (list (try (frames [1 2] 2 0) m m) (try (stft [1 2] 3 1) m m) (try (stft [1 2] 4 8) m m) (try (frames (zeros 100000) 100000 1) m m)) '("frames > error: size and hop must be 1 or more" "stft > error: size must be even, and hop at most size" "stft > error: size must be even, and hop at most size" "frames > error: too many frames for the memory: use a larger hop"))
   (list "error: overlap-add"      (list (try (overlap-add (list [1]) 0) m m) (try (overlap-add (list [1] [1]) 134217728) m m) (try (overlap-add [1 2] 1) m m)) '("overlap-add: hop must be a whole number from 1 to 134217728, got 0" "overlap-add: the result is too long" "overlap-add: expected a list, got [1 2]"))
@@ -249,6 +251,10 @@ set tests (cat tests (list
   (list "morph by channel"        (list (equal (morph (list voice hiss) hiss 0.5 0.5) (list (morph voice hiss 0.5 0.5) (morph hiss hiss 0.5 0.5))) (equal (at (morph (list voice hiss) (list hiss voice) 0.2 0.7) 1) (morph hiss voice 0.2 0.7))) '(1 1))
   (list "whiten: none is the sound" (near (whiten voice 0) voice 1e-9)    1)
   (list "whiten: partials come level, the energy stays" (list (< (/ (at (mag (fft voice)) 110) (at (mag (fft voice)) 330)) 8) (> (/ (at (mag (fft voice)) 110) (at (mag (fft voice)) 330)) 3.9) (< (/ (at (mag (fft (whiten voice 1))) 110) (at (mag (fft (whiten voice 1))) 330)) 2) (near (rms (whiten voice 1)) (rms voice) 0.05)) '(1 1 1 1))
+  (list "vocoder: the order of the envelope" (list (near (pvoc voice 1 1.5 1 2048 64) (pvoc voice 1 1.5 1) 1e-12) (near (pvoc voice 1 1.5 1 2048 20) (pvoc voice 1 1.5 1) 1e-6) (length (whiten voice 1 1024 8)) (length (morph voice hiss 0 1 512 255)))
+        '(1 0 22050 22050))
+  (list "error: vocoder order"    (list (try (pvoc voice 1 1 1 512 0) m m) (try (whiten voice 1 512 256) m m) (try (morph voice hiss 0 1 512 1.5) m m))
+        '("pvoc: order must be a whole number from 1 to 255, got 0" "whiten: order must be a whole number from 1 to 255, got 256" "morph: order must be a whole number from 1 to 255, got 1.5"))
   (list "whiten by channel"       (equal (whiten (list voice hiss) 0.5 1024) (list (whiten voice 0.5 1024) (whiten hiss 0.5 1024))) 1)
   (list "error: pvoc values"      (list (try (pvoc voice 0 1 1) m m) (try (pvoc voice 1 100 1) m m) (try (pvoc voice 1 1 (/ 0 0)) m m) (try (pvoc voice [0 1] 1 1) m m) (try (pvoc voice [] 1 1) m m))
         '("pvoc: stretch must be from 1e-06 to 1000000, got 0" "pvoc: pitch must be from 0.0625 to 16, got 100" "pvoc: formant must be from 0.0625 to 16, got nan" "pvoc: stretch must be from 1e-06 to 1000000, got 0" "pvoc: a curve may not be empty"))

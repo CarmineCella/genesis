@@ -132,29 +132,37 @@ inline Val fft(List& a, Frame&) {
         return mk(List{vec(std::move(re)), vec(std::move(im))});
     });
 }
-// (ifft re im n?): the n real samples whose transform has these bins 0 to n/2
-inline Val ifft(List& a, Frame&) {
-    return each(a[0], [&](const Array& re, size_t i) {
-        const Array& im = other(a[1], a[0], i);
-        size_t bins = re.size(), n = bins > 1 ? 2 * (bins - 1) : 1;
-        if (a.size() > 2) n = whole(a[2], 1, FFT_LIMIT, "n");
-        if (bins == 0 || im.size() != bins) {
-            fail("re and im must have the same length, 1 or more");
-        }
-        if (n / 2 + 1 != bins || n > FFT_LIMIT) {
-            std::string samples = std::to_string(n) + " samples";
-            fail(std::to_string(bins) + " bins do not make a signal of " + samples);
-        }
-        std::vector<Cx> c(n);
-        for (size_t k = 0; k < bins; k++) {  // the other half of the spectrum mirrors this one
-            c[k] = Cx(re[k], im[k]);
-            if (k && 2 * k != n) c[n - k] = std::conj(c[k]);
-        }
-        c = dft(std::move(c), true);
-        Array x(n);
-        for (size_t k = 0; k < n; k++) x[k] = c[k].real() / double(n);
-        return vec(std::move(x));
-    });
+// the n real samples whose transform has the bins 0 to n/2 of the spectrum s, which is
+// (re im); n is 0 if not given. A list of spectra gives the list of their signals
+inline Val inverse(const Val& s, size_t n) {
+    Guard g;
+    const List& l = lst(s);
+    if (!l.empty() && is<Ptr>(l[0])) {
+        List r;
+        for (auto& one : l) r.push_back(inverse(one, n));
+        return mk(std::move(r));
+    }
+    if (l.size() != 2) fail("a spectrum is a list of two arrays, re and im, got " + show(s));
+    const Array &re = arr(l[0]), &im = arr(l[1]);
+    size_t bins = re.size();
+    if (!n) n = bins > 1 ? 2 * (bins - 1) : 1;
+    if (bins == 0 || im.size() != bins) fail("re and im must have the same length, 1 or more");
+    if (n / 2 + 1 != bins || n > FFT_LIMIT) {
+        std::string samples = std::to_string(n) + " samples";
+        fail(std::to_string(bins) + " bins do not make a signal of " + samples);
+    }
+    std::vector<Cx> c(n);
+    for (size_t k = 0; k < bins; k++) {  // the other half of the spectrum mirrors this one
+        c[k] = Cx(re[k], im[k]);
+        if (k && 2 * k != n) c[n - k] = std::conj(c[k]);
+    }
+    c = dft(std::move(c), true);
+    Array x(n);
+    for (size_t k = 0; k < n; k++) x[k] = c[k].real() / double(n);
+    return vec(std::move(x));
+}
+inline Val ifft(List& a, Frame&) {  // (ifft s n?)
+    return inverse(a[0], a.size() > 1 ? whole(a[1], 1, FFT_LIMIT, "n") : 0);
 }
 // (overlap-add frames hop): the sum of the frames, each hop samples after the one before; a
 // list of lists is one list of frames for each channel
@@ -655,6 +663,7 @@ struct Voc {
     const Array *stretch, *pitch, *formant;  // null: 1 everywhere
     const Array *amp, *env, *flat;           // null: 0 everywhere
     size_t size;                             // the length of a frame
+    size_t order;                            // the terms of the cepstrum kept for an envelope
 };
 inline double along(const Array& c, double u) {  // the curve c at u, from 0 to 1
     double p = std::min(std::max(u, 0.0), 1.0) * double(c.size() - 1);
@@ -745,8 +754,8 @@ inline Array vocode(const Array& x, const Array* y, const Voc& v) {
         }
         bool second = y && a > 0.5;  // the phases follow the sound that weighs more
         const std::vector<Cx> &S = second ? C : A, &T = second ? D : B;
-        if (f != r || w != 0 || (y && e != a)) ex = envelope(A, size / 32);
-        if (y && e != a) ey = envelope(C, size / 32);
+        if (f != r || w != 0 || (y && e != a)) ex = envelope(A, v.order);
+        if (y && e != a) ey = envelope(C, v.order);
 
         double before = 0, after = 0;  // the energy of the frame
         for (size_t k = 0; k < bins; k++) {  // the amplitudes
@@ -807,7 +816,8 @@ inline Array vocode(const Array& x, const Array* y, const Voc& v) {
     }
     return result;
 }
-// the vocoder on each channel of x; the optional length of a frame is argument number at
+// the vocoder on each channel of x; the optional length of a frame is argument number at,
+// and the optional order of the envelope follows it
 inline Val vocoder(const Val& x, const Val* y, Voc v, List& a, size_t at) {
     static const Array one(1.0, 1), zero(0.0, 1);
     for (auto c : {&v.stretch, &v.pitch, &v.formant}) {
@@ -818,20 +828,21 @@ inline Val vocoder(const Val& x, const Val* y, Voc v, List& a, size_t at) {
     }
     v.size = a.size() > at ? whole(a[at], 64, 65536, "size") : 2048;
     if (v.size % 4) fail("size must be a multiple of 4, got " + show(a[at]));
+    v.order = a.size() > at + 1 ? whole(a[at + 1], 1, v.size / 2 - 1, "order") : v.size / 32;
     return each(x, [&](const Array& channel, size_t i) {
         return vec(vocode(channel, y ? &other(*y, x, i) : nullptr, v));
     });
 }
-inline Val pvoc(List& a, Frame&) {  // (pvoc x stretch pitch formant size?)
-    Voc v{&arr(a[1]), &arr(a[2]), &arr(a[3]), nullptr, nullptr, nullptr, 0};
+inline Val pvoc(List& a, Frame&) {  // (pvoc x stretch pitch formant size? order?)
+    Voc v{&arr(a[1]), &arr(a[2]), &arr(a[3]), nullptr, nullptr, nullptr, 0, 0};
     return vocoder(a[0], nullptr, v, a, 4);
 }
-inline Val morph(List& a, Frame&) {  // (morph x y amp env size?)
-    Voc v{nullptr, nullptr, nullptr, &arr(a[2]), &arr(a[3]), nullptr, 0};
+inline Val morph(List& a, Frame&) {  // (morph x y amp env size? order?)
+    Voc v{nullptr, nullptr, nullptr, &arr(a[2]), &arr(a[3]), nullptr, 0, 0};
     return vocoder(a[0], &a[1], v, a, 4);
 }
-inline Val whiten(List& a, Frame&) {  // (whiten x amount size?)
-    Voc v{nullptr, nullptr, nullptr, nullptr, nullptr, &arr(a[1]), 0};
+inline Val whiten(List& a, Frame&) {  // (whiten x amount size? order?)
+    Voc v{nullptr, nullptr, nullptr, nullptr, nullptr, &arr(a[1]), 0, 0};
     return vocoder(a[0], nullptr, v, a, 2);
 }
 
@@ -854,9 +865,11 @@ inline const Prim dsp_prims[] = {
                                              /// length, cut or filled with zeros to `n` samples
                                              /// if `n` is given: two arrays for the bins from 0
                                              /// to `n`/2. At most 16777216 points.
-    Prim{"ifft", "re im n?", ifft},          /// The signal that has the spectrum `re`, `im`. Its
-                                             /// length `n` is twice the bins less two if not
-                                             /// given: give it when it is odd.
+    Prim{"ifft", "s n?", ifft},              /// The signal that has the spectrum `s`, as `fft`
+                                             /// gives it: `(ifft (fft x))` is `x`. Its length is
+                                             /// `n`, or twice the number of bins less 2, so an
+                                             /// odd length must be given. A list of spectra gives
+                                             /// the list of their signals.
     Prim{"overlap-add", "frames hop", overlap_add},  /// The sum of a list of arrays, each placed
                                                      /// `hop` samples after the one before.
     Prim{"atan2", "y x", arith<Atan2, 0>},   /// The angle of the point `x`, `y`, from -pi to pi,
@@ -912,23 +925,25 @@ inline const Prim dsp_prims[] = {
                                              /// stretched over the `n` samples. With `curve` each
                                              /// segment bends: the way along it is raised to that
                                              /// power (1 is straight).
-    Prim{"pvoc", "x stretch pitch formant size?", pvoc},  /// [Phase vocoder] The sound
+    Prim{"pvoc", "x stretch pitch formant size? order?", pvoc},  /// [Phase vocoder] The sound
         /// `stretch` times longer, its pitch times `pitch` and its formants times `formant`,
         /// each on its own: `(pvoc x 2 1 1)` lasts twice as long,
         /// `(pvoc x 1 2 1)` is an octave up with the formants where they were, `(pvoc x 1 2 2)`
         /// moves them with the pitch. Each of the three is a number, or an array read along the
         /// input: its first value at the start of `x`, its last at the end, whatever its length.
-        /// `size`, 2048 if not given, is the length of a frame.
-    Prim{"morph", "x y amp env size?", morph},
+        /// `size`, 2048 if not given, is the length of a frame. `order`, `size`/32 if not given,
+        /// is the number of terms of the cepstrum kept for the envelope that carries the
+        /// formants: fewer give a smoother envelope, more follow the partials.
+    Prim{"morph", "x y amp env size? order?", morph},
         /// Between two sounds, as long as `x`; `y` is read at the same fraction of its length. A
         /// spectrum is taken as an envelope (the formants) times a detail (the partials): `env`,
         /// from 0 to 1, goes from the envelope of `x` to that of `y`, and `amp` does the same for
         /// the detail. `(morph x y 0 1)` gives `x` the formants of `y`; with both at 1 the result
-        /// is `y`. Both may be arrays, as for `pvoc`.
-    Prim{"whiten", "x amount size?", whiten},  /// The sound with its spectral envelope flattened:
-                                               /// `amount` from 0 (as it is) to 1 (flat), a number
-                                               /// or an array as for `pvoc`. The energy of each
-                                               /// frame is kept.
+        /// is `y`. Both may be arrays, as for `pvoc`; `size` and `order` are those of `pvoc`.
+    Prim{"whiten", "x amount size? order?", whiten},
+        /// The sound with its spectral envelope flattened: `amount` from 0 (as it is) to 1 (flat),
+        /// a number or an array as for `pvoc`. The energy of each frame is kept. `size` and
+        /// `order` are those of `pvoc`.
 };
 }
 #endif // GENESIS_DSP_H
