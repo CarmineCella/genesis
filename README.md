@@ -19,50 +19,66 @@ Genesis is a hybrid: a Lisp, but not a dialect of Scheme or of Common Lisp.
 - **From Scheme, the mechanics.** One namespace, a call whose first position is evaluated like any other expression (no `funcall`, no `#'`), and tail calls that use no stack.
 - **From Common Lisp, the vocabulary.** `defun`, `progn`, `elt`, `subseq`, `expt`, `princ`, and `nil` as the empty list.
 - **From APL and its descendants, the data.** Every number is an array, and arithmetic works element by element.
-- **From C, the layout.** Named functions are all global, and a body of several forms is a block in braces.
+- **From C, the layout.** Named functions are all global, and a body of several statements is a block in braces.
+- **From Tcl and the shell, the statement.** A line is a name and its arguments, with no parentheses around it.
 
-It is a Lisp because code and data share one notation, but a dialect of neither: it has no closures, no pairs (`cons`, `car`, `cdr`) and no mutation, and 0 is false.
+It is a Lisp because a program is made of the same lists as its data, but a dialect of neither: it has no closures, no pairs (`cons`, `car`, `cdr`) and no mutation, and 0 is false.
 
 ## A taste
 
-Lines starting with `>` are typed at the interactive prompt; the line after is the answer.
+A program is a list of statements, one per line. A statement is a name followed by its arguments; a call used as an argument goes between parentheses. Lines starting with `>` are typed at the interactive prompt; the line after is the answer.
 
-```lisp
-> (* [1 2 3] 10)
+```
+> * [1 2 3] 10
 [10 20 30]
 
-> (defun mtof (m) (* 440 (expt 2 (/ (- m 69) 12))))   ; MIDI note to frequency
+> defun mtof (m) (* 440 (expt 2 (/ (- m 69) 12)))     ; MIDI note to frequency
 mtof
-> (mtof [60 64 67])                                   ; works on a whole chord
+> mtof [60 64 67]                                     ; works on a whole chord
 [261.625565300599 329.62755691287 391.995435981749]
 
-> (set d [5 -2 7 -9])
+> set d [5 -2 7 -9]
 [5 -2 7 -9]
-> (pick d (where (> d 0)))                            ; the positive elements, no loop
+> pick d (where (> d 0))                              ; the positive elements, no loop
 [5 7]
 
-> (defun rms (x) (sqrt (/ (sum (* x x)) (length x))))
+> defun rms (x) (sqrt (/ (sum (* x x)) (length x)))
 rms
-> (rms (sin (/ (range 44100) 100)))
+> rms (sin (/ (range 44100) 100))
 0.706815841927599
+```
 
-> (sort '((violin 196) (cello 65) (viola 131)) (fn (a b) (< (elt a 1) (elt b 1))))
-((cello 65) (viola 131) (violin 196))
+Several statements go in a block, between braces:
+
+```
+defun index-of (x l) {
+    set i 0
+    while (< i (length l)) {
+        if (equal (elt l i) x) (return i)
+        set i (+ i 1)
+    }
+    return nil
+}
+```
+
+```
+> index-of 'cello '(violin viola cello)
+2
 ```
 
 A function cannot see variables outside itself, so its argument list tells you everything it depends on:
 
-```lisp
-> (set rate 44100)
+```
+> set rate 44100
 44100
-> (defun seconds (samples) (/ samples rate))
+> defun seconds (samples) (/ samples rate)
 seconds
-> (seconds 88200)
+> seconds 88200
 error: seconds: unbound: rate
 
-> (defun seconds (samples rate) (/ samples rate))
+> defun seconds (samples rate) (/ samples rate)
 seconds
-> (seconds 88200 rate)
+> seconds 88200 rate
 2
 ```
 
@@ -83,9 +99,9 @@ sudo make install    # optional: copies genesis to /usr/local/bin, and stdlib.li
 ./genesis -i src/stdlib.lisp           # runs the files, then starts the prompt
 ```
 
-The standard library (`not`, `first`, `rest`, `sort`, `assoc`, `println` and others) is written in Genesis and is not loaded automatically: name it before your own files, or type `(load "stdlib.lisp")` at the prompt. A file is looked for in the current folder first, then in `~/.genesis`.
+The standard library (`not`, `first`, `rest`, `sort`, `assoc`, `println` and others) is written in Genesis and is not loaded automatically: name it before your own files, or type `load "stdlib.lisp"` at the prompt. A file is looked for in the current folder first, then in `~/.genesis`.
 
-At the prompt, `(help)` lists every form and function, and `(help 'name)` shows how to call one.
+At the prompt, `help` lists every form and function, and `help 'name` shows how to call one. A line is always a call, so to see the value of a variable type `return x`.
 
 ## Learning the language
 

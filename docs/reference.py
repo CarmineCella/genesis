@@ -3,7 +3,7 @@
 
     python3 docs/reference.py src/*.h src/*.lisp > docs/reference.tex
 
-In a Genesis file (.lisp) it reads every (defun name (params) ... that starts a line; the text
+In a Genesis file (.lisp) it reads every defun name (params) ... that starts a line; the text
 of the entry is the comment that starts with three semicolons on that line.
 
 In a C++ header it reads two kinds of table entry:
@@ -25,7 +25,7 @@ from pathlib import Path
 STRING = r'"((?:[^"\\]|\\.)*)"'
 FORM = re.compile(r'\{\s*' + STRING + r'\s*,\s*' + STRING + r'\s*\}')
 FORM_TABLE = re.compile(r'\bForm\s+\w+\s*\[\s*\]\s*=')
-DEFUN = re.compile(r'^\(defun\s+(\S+)\s+\(([^()]*)\)')
+DEFUN = re.compile(r'^defun\s+(\S+)\s+\(([^()]*)\)')
 MACRO = re.compile(r'#define\s+(\w+)\(\s*name\b[^)]*\)\s+Prim\{\s*name\s*,\s*(?:' + STRING + r'|(\w+))')
 
 

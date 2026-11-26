@@ -1,8 +1,13 @@
 ; stdlib_test.lisp -- every function of the standard library against the value it should give.
 ; Run it with the library loaded first (genesis stdlib.lisp stdlib_test.lisp, or make test).
 
-(set tests nil)
-(set tests (cat tests (list
+defun sort-leaves-its-argument () {
+    set unsorted '(3 1 2)
+    sort unsorted <
+    return unsorted
+}
+set tests nil
+set tests (cat tests (list
   (list "not"                     (list (not 0) (not nil) (not 5) (not "a")) '(1 1 0 0))
   (list "null"                    (list (null nil) (null 0) (null '(1)) (null [])) '(1 0 0 0))
   (list "numberp"                 (list (numberp 1) (numberp [1 2]) (numberp "1")) '(1 1 0))
@@ -27,7 +32,7 @@
   (list "sort with a fn"          (sort '((b 2) (a 1)) (fn (p q) (< (elt p 1) (elt q 1)))) '((a 1) (b 2)))
   (list "sort short"              (list (sort nil <) (sort '(1) <)) '(nil (1)))
   (list "sort keeps the order of equals" (sort '((b 1) (a 1) (c 0)) (fn (p q) (< (elt p 1) (elt q 1)))) '((c 0) (b 1) (a 1)))
-  (list "sort does not change its argument" { (set unsorted '(3 1 2)) (sort unsorted <) unsorted } '(3 1 2))
+  (list "sort does not change its argument" (sort-leaves-its-argument) '(3 1 2))
   (list "first, rest of a string" (list (first "ab") (rest "ab") (rest "a")) '("a" "b" nil))
   (list "reverse a list of lists" (reverse '((1 2) (3)))          '((3) (1 2)))
   (list "assoc takes the first match" (assoc 'a '((a 1) (a 2)))   '(a 1))
@@ -35,18 +40,18 @@
   (list "sort with a failing function" (try (sort '(2 1) (fn (a b) (nosuch a))) m m) "fn: unbound: nosuch")
   (list "first of a symbol fails" (try (first 'a) m m)            "first > length: expected a list, a string or an array, got a")
   (list "library functions are global" (listp (assoc 'sort (map list (elt (env) 1)))) 1)
-)))
+))
 
 ; ------------------------------------------------------------------- runner
-(set failed 0)
-(set i 0)
-(while (< i (length tests)) {
-    (set one (elt tests i))
-    (if (equal (elt one 1) (elt one 2)) nil {
-        (set failed (+ failed 1))
-        (princ (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2)) "\n"))
-    })
-    (set i (+ i 1))
-})
-(princ (str (length tests) " tests, " failed " failed\n"))
-(if (> failed 0) (error failed " test(s) failed"))
+set failed 0
+set i 0
+while (< i (length tests)) {
+    set one (elt tests i)
+    if (equal (elt one 1) (elt one 2)) nil {
+        set failed (+ failed 1)
+        princ (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2)) "\n")
+    }
+    set i (+ i 1)
+}
+princ (str (length tests) " tests, " failed " failed\n")
+if (> failed 0) (error failed " test(s) failed")

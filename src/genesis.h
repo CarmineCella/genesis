@@ -149,8 +149,9 @@ inline std::string scan(std::istream& in) {  // the next token, "" at end of inp
     for (int c = in.get(); c != EOF; c = in.get()) {
         if (!isspace(c) && !(c && strchr("\";()[]{}'", c))) { tok += char(c); continue; }
         if (!tok.empty()) { in.unget(); return tok; }  // the delimiter is the next token: leave it
+        if (c == '\n') return "\n";  // the end of a line is a token: it ends a statement
         if (isspace(c)) continue;
-        if (c == ';') { while ((c = in.get()) != EOF && c != '\n') {} continue; }
+        if (c == ';') { while ((c = in.get()) != EOF && c != '\n') {} if (c == '\n') in.unget(); continue; }
         if (c != '"') return std::string(1, c);
         for (c = in.get(); c != '"'; c = in.get()) {
             if (c == EOF) fail("unterminated string");
@@ -161,27 +162,42 @@ inline std::string scan(std::istream& in) {  // the next token, "" at end of inp
     }
     return tok;
 }
-inline Val read(std::istream& in, const std::string& t, bool toplevel = true) {  // the datum that starts with token t
+inline std::string next(std::istream& in) { std::string t; do t = scan(in); while (t == "\n"); return t; }  // the next token that is not a line end
+inline Val read(std::istream& in, const std::string& t);
+inline Val statement(std::istream& in, std::string& t, bool top) {  // a line, from token t: a name and its arguments, read as the call
+    Guard g;                                                         // (name arguments...); t becomes the token that ended the line
+    List l;
+    for (; !t.empty() && t != "\n" && t != "}"; t = scan(in)) l.push_back(read(in, t));
+    if (l.empty() || (top && t == "}")) fail(t.empty() ? "unexpected end of input" : "unexpected " + t);
+    if (l.size() == 1 && !is<Sym>(l[0])) fail("a statement starts with a name, got " + show(l[0]));
+    if (!top && is<Sym>(l[0]) && sym(l[0]) == "defun") fail("defun inside another form");
+    return mk(std::move(l));
+}
+inline Val read(std::istream& in, const std::string& t) {  // the datum that starts with token t
     Guard g;
     if (t.empty()) fail("unexpected end of input");
-    if (t == "(" || t == "{") {  // a block {a b} is (progn a b)
+    if (t == "(") {  // a call inside a statement: between its parentheses the ends of lines do not count
         List l;
-        if (t == "{") l.push_back(Val{Sym{"progn"}});
-        for (std::string u = scan(in); u != (t == "(" ? ")" : "}"); u = scan(in)) l.push_back(read(in, u, false));
-        if (!toplevel && !l.empty() && is<Sym>(l[0]) && sym(l[0]) == "defun") fail("defun inside another form");
+        for (std::string u = next(in); u != ")"; u = next(in)) l.push_back(read(in, u));
+        if (!l.empty() && is<Sym>(l[0]) && sym(l[0]) == "defun") fail("defun inside another form");
+        return mk(std::move(l));
+    }
+    if (t == "{") {  // a block: the statements up to }, as (progn statement...)
+        List l{Val{Sym{"progn"}}};
+        for (std::string u = next(in); u != "}"; u = u == "\n" ? next(in) : u) l.push_back(statement(in, u, false));
         return mk(std::move(l));
     }
     if (t == "[") {  // array literal: scalars only
         std::vector<double> v;
-        for (std::string u = scan(in); u != "]"; u = scan(in)) {
-            Val e = read(in, u, false);
+        for (std::string u = next(in); u != "]"; u = next(in)) {
+            Val e = read(in, u);
             if (!is<Num>(e)) fail("an array literal holds numbers only, got " + show(e) + "; to build one from values use (cat x y ...)");
             v.push_back(scalar(e));
         }
         return vec(Array(v.data(), v.size()));
     }
     if (t == ")" || t == "]" || t == "}") fail("unexpected " + t);
-    if (t == "'") return mk(List{Val{Sym{"quote"}}, read(in, scan(in), false)});
+    if (t == "'") return mk(List{Val{Sym{"quote"}}, read(in, next(in))});
     if (t[0] == '"') return Val{t.substr(1)};
     char* end;
     double d = strtod(t.c_str(), &end);
@@ -192,9 +208,9 @@ inline Val read(std::istream& in, const std::string& t, bool toplevel = true) { 
 // ------------------------------------------------------------------ 4. eval
 struct Form { std::string_view name; const char* sig; };          // a special form and its arguments, written as for a primitive
 enum { QUOTE, FN, IF, PROGN, WHILE, SET, DEFUN, AND, OR, TRY, RETURN, CALL };  // the order of the table
-inline const Form forms[] = {  // a body is one form: a block {a b ...} holds several
+inline const Form forms[] = {  // a body is one form: a block { ... } holds several statements
     {"quote", "x"}, {"fn", "params body"}, {"if", "test then else?"},  /// The argument itself, not evaluated. `'x` is short for `(quote x)`. | A function without a name; `body` is one form. | `then` if `test` is true, otherwise `else` (or `nil`).
-    {"progn", "..."}, {"while", "test body"}, {"set", "name value"},   /// Runs the forms in order; the value of the last. The block `{a b}` is short for `(progn a b)`. | Repeats `body` while `test` is true; `nil`. | Gives `name` the value; creates it if new.
+    {"progn", "..."}, {"while", "test body"}, {"set", "name value"},   /// Runs the forms in order; the value of the last. A block, statements between braces, is read as a `progn`. | Repeats `body` while `test` is true; `nil`. | Gives `name` the value; creates it if new.
     {"defun", "name params body"}, {"and", "..."}, {"or", "..."},      /// Defines a global function; `body` is one form. Top level only. | The first false value, or the last value. | The first true value, or the last value.
     {"try", "form name handler"}, {"return", "value"}};                /// The value of `form`; if it fails, the error message goes in the variable `name` and the value is that of `handler`. | Leaves the function at once, with `value` as its result. At the top level of a file it ends the file.
 inline void arity(const char* name, const char* sig, size_t n) {  // n arguments given: the usage, if the signature does not allow that
@@ -322,10 +338,10 @@ inline std::ifstream source(const std::string& name) {  // a file to read: the c
     if (!in) fail("cannot open " + name);
     return in;
 }
-inline Val read_file(List& a, Frame&) {  // (read-file "file"): the list of the forms in the file, not evaluated
+inline Val read_file(List& a, Frame&) {  // (read-file "file"): the list of the values in the file, not evaluated
     std::ifstream in = source(str(a[0]));
     List l;
-    for (std::string t; !(t = scan(in)).empty();) l.push_back(read(in, t));
+    for (std::string t; !(t = next(in)).empty();) l.push_back(read(in, t));
     return mk(std::move(l));
 }
 inline Val write_file(List& a, Frame&) {  // (write-file "file" x ...): each value on a line, in a form that read-file gives back
@@ -454,7 +470,7 @@ inline const Prim prims[] = {
     P("str", "...", return Val{text(a)};),  /// The printed forms of the arguments, joined into a string.
     P("error", "...", fail(text(a));),      /// Stops with the arguments, joined, as the message.
     Prim{"read-file", "file", read_file}, Prim{"write-file", "file ...", write_file},  /// [Files and output] The values in a file, as a list, not evaluated. | Writes the values to a file, one per line, exactly; gives the file name.
-    P("princ", "x", print(a[0], std::cout, true); return a[0];),  /// Prints `x` (a string without quotes); gives `x`.
+    P("princ", "x ...", for (auto& x : a) print(x, std::cout, true); return a.back();),  /// Prints the arguments one after the other (a string without quotes); gives the last.
     P("load", "file", return load(str(a[0]), e);),  /// Runs a file of code in the place where it is called; the value of its last form.
     P("env", "", List vars, funs;  /// [Inspection] Two lists of names: the variables of the place where it is called, and the global functions.
                  for (auto& [k, v] : e.m) vars.push_back(Val{Sym{k}});
@@ -485,14 +501,14 @@ inline void init(Frame& env) {  // makes env the top level of a new interpreter:
     for (auto& p : prims) g.m[p.name] = Val{p};
     env.up = &g;
 }
-inline Val load(const std::string& name, Frame& env) {  // read and evaluate every form of a file in env; the last value
+inline Val load(const std::string& name, Frame& env) {  // read and evaluate every statement of a file in env; the last value
     Guard guard;
     std::ifstream in = source(name);
     fun = nullptr;
     Val v;
     std::streamoff at = 0;  // where the current form starts, for the line number of an error
     try {
-        for (std::string t; !(t = scan(in)).empty();) { at = in.tellg(); prim = nullptr; v = eval(read(in, t), &env); }
+        for (std::string t; !(t = next(in)).empty();) { at = in.tellg(); prim = nullptr; v = eval(statement(in, t, true), &env); }
     } catch (Return& r) { return r.v;  // a return at the top level of the file ends the file
     } catch (Stop&) { throw;       // a stop from the host goes up as it is
     } catch (std::exception& e) {  // the reader keeps no line count: count the newlines before the form
@@ -504,19 +520,20 @@ inline Val load(const std::string& name, Frame& env) {  // read and evaluate eve
     }
     return v;
 }
-inline void repl(Frame& env) {  // print (eval (read))
+inline void repl(Frame& env) {  // for each line: print (eval (statement))
     for (;;) {
         std::cout << "> " << std::flush;
+        std::string t = scan(std::cin);
+        if (t.empty()) break;
+        if (t == "\n") continue;  // an empty line
         try {
-            std::string t = scan(std::cin);
-            if (t.empty()) break;
-            print(eval(read(std::cin, t), &env), std::cout);
+            print(eval(statement(std::cin, t, true), &env), std::cout);
             std::cout << '\n';
         } catch (Return& r) { print(r.v, std::cout); std::cout << '\n';  // a return at the prompt shows its value
         } catch (std::exception& e) {
             std::cerr << "error: " << e.what() << '\n';
             prim = nullptr; fun = nullptr;
-            std::cin.ignore(1 << 30, '\n');  // after an error the rest of the line is dropped
+            if (t != "\n") std::cin.ignore(1 << 30, '\n');  // the error came while reading: the rest of the line is dropped
         }
     }
 }
