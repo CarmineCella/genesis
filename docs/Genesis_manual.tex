@@ -66,6 +66,7 @@ sudo make install     copies it to /usr/local/bin, and stdlib.lisp and this manu
 genesis                          starts the REPL
 genesis a.lisp b.lisp            runs the files in order, then stops
 genesis stdlib.lisp a.lisp       the same, with the standard library loaded first
+genesis -i stdlib.lisp           runs the files, then starts the REPL
 \end{listing}
 
 The standard library is not loaded automatically: name it before your own files, or load it
@@ -91,7 +92,8 @@ hello
 \end{repl}
 
 The last example shows two lines because \code{println} prints its argument and then also returns
-it, and the REPL prints every returned value. To leave the REPL press Ctrl-D.
+it, and the REPL prints every returned value. To leave the REPL press Ctrl-D. Ctrl-C stops a
+computation that is running and returns to the prompt.
 
 % ---------------------------------------------------------------------------
 \section{Expressions}
@@ -362,8 +364,8 @@ pi
 % ---------------------------------------------------------------------------
 \section{Functions}\label{sec:functions}
 
-\code{defun} defines a global function: a name, a list of parameters, then one or more forms. The
-value of the last form is the result.
+\code{defun} defines a global function: a name, a list of parameters and a body. The body is one
+form, and its value is the result.
 
 \begin{repl}
 > (defun square (x) (* x x))
@@ -377,17 +379,33 @@ square
 The second call works on an array without any change to the function: a function built from
 array operations is an array operation.
 
-Inside a function, \code{set} creates variables that belong to that call and vanish when it
-returns.
+\subsection*{Blocks}
+
+When a body needs several steps, write them in a block: forms between braces, run in order, with
+the value of the last as the value of the block. Inside a function, \code{set} creates variables
+that belong to that call and vanish when it returns.
 
 \begin{repl}
-> (defun hypotenuse (a b)
-    (set a2 (square a))
-    (set b2 (square b))
-    (sqrt (+ a2 b2)))
+> (defun hypotenuse (a b) {
+      (set a2 (square a))
+      (set b2 (square b))
+      (sqrt (+ a2 b2))
+  })
 hypotenuse
 > (hypotenuse 3 4)
 5
+\end{repl}
+
+A block can stand wherever a form can, and the rule is the same everywhere: the body of a
+function, the body of a loop and each branch of an \code{if} are one form, and a block makes one
+form out of several. The block \code{\{a b\}} is read as \code{(progn a b)}, which is how a
+function with a block is printed.
+
+\begin{repl}
+> { (set a 3) (set b 4) (+ a b) }
+7
+> hypotenuse
+(fn (a b) (progn (set a2 (square a)) (set b2 (square b)) (sqrt (+ a2 b2))))
 \end{repl}
 
 \subsection*{Functions are values}
@@ -428,9 +446,10 @@ Since a function is a value, \code{set} can keep one in a variable of the curren
 a helper that exists only inside the function that made it.
 
 \begin{repl}
-> (defun quarter (x)
-    (set half (fn (v) (/ v 2)))
-    (half (half x)))
+> (defun quarter (x) {
+      (set half (fn (v) (/ v 2)))
+      (half (half x))
+  })
 quarter
 > (quarter 8)
 2
@@ -467,11 +486,16 @@ nil
 \end{repl}
 
 \code{if} takes a test, a form for true, and optionally a form for false. Without the third form
-a false test gives \code{nil}. To do several things in one branch, wrap them in \code{progn},
-which runs its forms in order and gives the value of the last.
+a false test gives \code{nil}. To do several things in one branch, use a block.
 
 \begin{repl}
-> (if (> rate 40000) (progn (set quality 'high) (set bits 24)) (set quality 'low))
+> (if (> rate 40000) {
+      (set quality 'high)
+      (set bits 24)
+  } {
+      (set quality 'low)
+      (set bits 16)
+  })
 24
 > quality
 high
@@ -496,16 +520,17 @@ and \code{and} for guarding a step that would otherwise fail.
 
 \subsection*{Loops}
 
-\code{while} repeats its body as long as its test is true.
+\code{while} repeats its body, one form, as long as its test is true.
 
 \begin{repl}
 > (set i 0)
 0
 > (set total 0)
 0
-> (while (< i 5)
-    (set total (+ total i))
-    (set i (+ i 1)))
+> (while (< i 5) {
+      (set total (+ total i))
+      (set i (+ i 1))
+  })
 nil
 > total
 10
@@ -794,7 +819,10 @@ place where it is called, and all the global functions. At the top level the fir
 top-level variables; inside a function it holds that call's arguments and variables.
 
 \begin{repl}
-> (defun inside (a b) (set c (+ a b)) (elt (env) 0))
+> (defun inside (a b) {
+      (set c (+ a b))
+      (elt (env) 0)
+  })
 inside
 > (inside 1 2)
 (a b c)
@@ -841,8 +869,30 @@ check-pitch
 error: check-pitch > error: bad pitch: -1
 \end{repl}
 
-An error cannot be caught from Genesis code: it always returns to the REPL, or ends the program
-when running files.
+\subsection*{Catching an error}
+
+An error that nothing catches returns to the REPL, or ends the program when running files.
+\code{try} catches it. It takes a form, the name of a variable and a handler: if the form fails,
+the error message is put in the variable and the handler is run in its place.
+
+\begin{repl}
+> (try (elt '(1 2) 5) msg (str "caught: " msg))
+"caught: elt: index out of range: 5"
+> (try (+ 1 2) msg 'failed)
+3
+> (defun safe-elt (l i) (try (elt l i) msg nil))
+safe-elt
+> (safe-elt '(a b c) 1)
+b
+> (safe-elt '(a b c) 7)
+nil
+> (try (check-pitch -1) why why)
+"check-pitch > error: bad pitch: -1"
+\end{repl}
+
+The handler runs in the same place as the \code{try}, so it sees the same variables. A call made
+inside the form of a \code{try} is not a tail call, because the \code{try} must stay in place to
+catch its error: a function that calls itself there is limited to about a thousand levels.
 
 % ---------------------------------------------------------------------------
 \section{Two worked examples}
@@ -912,9 +962,10 @@ the records at those positions. The name is wrapped in a list so that \code{map}
 every call.
 
 \begin{repl}
-> (defun by-instrument (db name)
-    (set match (map (fn (r name) (equal (instrument r) name)) db (list name)))
-    (pick db (where (list->array match))))
+> (defun by-instrument (db name) {
+      (set match (map (fn (r name) (equal (instrument r) name)) db (list name)))
+      (pick db (where (list->array match)))
+  })
 by-instrument
 > (map file (by-instrument db 'violin))
 ("vn-a4.wav" "vn-e5.wav")
@@ -946,6 +997,7 @@ You might expect & In Genesis \\
 A lambda can use the variables around it & \code{fn} captures nothing. Pass values as arguments; \code{map} and \code{build} forward them. \\
 Global variables are visible in functions & Only functions are global. Pass the value, or define a function of no arguments. \\
 \code{define} or \code{defun} anywhere & \code{defun} only at the top level of a file. \\
+A function body of several forms & A body is one form. Put several forms in a block: \code{\{a b\}}. \\
 \code{\#t} and \code{\#f}, or \code{t} and \code{nil} & 1 and 0. False is \code{nil}, an empty array, or an array containing a zero. \\
 \code{\#\q f} and \code{funcall} (Common Lisp) & Not needed: a name is its function, and \code{(f x)} works when \code{f} is a variable. \\
 A parameter may be called \code{list} & It would hide the function \code{list} inside that body. \\
@@ -980,6 +1032,13 @@ Genesis counts nested evaluations and stops with ``recursion too deep'' at 1000,
 than 1 MB of C++ stack. Where the stack is larger, compile with for example
 \code{-DMAX\_DEPTH=8000} to allow deeper recursion; on a thread with a smaller stack, set it
 lower.
+
+A host can watch and stop a running computation through \code{genesis::hook}, a pointer to a
+function of the host that takes no arguments and returns a \code{bool}. Genesis calls it every
+1024 evaluations, on the thread that runs the interpreter. There it may read \code{genesis::fun},
+the name of the function being run, and \code{genesis::depth}, the number of nested evaluations.
+If it returns \code{true} the computation stops with the error ``interrupted'', which a
+\code{try} in Genesis code does not catch.
 
 Each \code{Frame} given to \code{init} is a separate interpreter with its own functions and
 variables. One interpreter must be used by one thread at a time; different interpreters may run

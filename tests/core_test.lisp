@@ -1,5 +1,6 @@
 ; core_test.lisp -- every special form and primitive against the value it should give.
 ; It uses nothing from the standard library: run it alone (genesis core_test.lisp, or make test).
+; Errors are tested through try, which gives their message.
 
 (defun near (a b) (< (maximum (abs (- a b))) 1e-9))   ; equal within rounding, for results that are not exact
 (set tests nil)
@@ -10,7 +11,8 @@
   (list "quote list"              '(1 (2 b) "c")                  (list 1 (list 2 'b) "c"))
   (list "fn is a list"            (fn (x) (* x x))                '(fn (x) (* x x)))
   (list "fn called"               ((fn (x y) (- x y)) 10 3)       7)
-  (list "fn no body"              ((fn ()))                       nil)
+  (list "fn with a nil body"      ((fn () nil))                   nil)
+  (list "fn with a block"         ((fn (x) { (set y (* x 2)) (+ y 1) }) 3) 7)
   (list "if true"                 (if 1 'yes 'no)                 'yes)
   (list "if false"                (if 0 'yes 'no)                 'no)
   (list "if no else"              (if nil 'yes)                   nil)
@@ -23,6 +25,10 @@
   (list "if list is true"         (if '(0) 1 2)                   1)
   (list "progn"                   (progn 1 2 3)                   3)
   (list "progn empty"             (progn)                         nil)
+  (list "block"                   {1 2 3}                         3)
+  (list "block empty"             {}                              nil)
+  (list "block is a progn"        '{a (b) "c"}                    '(progn a (b) "c"))
+  (list "block in a branch"       (if 0 'no { (set in-block 5) (+ in-block 1) }) 6)
   (list "and all true"            (and 1 2 3)                     3)
   (list "and stops at false"      (and 1 0 (error "not reached")) 0)
   (list "and empty"               (and)                           1)
@@ -31,21 +37,29 @@
   (list "or empty"                (or)                            0)
 )))
 
-(set i 0) (set acc 0)
-(while (< i 5) (set acc (+ acc i)) (set i (+ i 1)))
+(set i 0)
+(set acc 0)
+(while (< i 5) {
+    (set acc (+ acc i))
+    (set i (+ i 1))
+})
 (defun twice (x) (* x 2))
 (defun count-up (i n) (if (< i n) (count-up (+ i 1) n) i))        ; a tail call: runs in constant depth
 (defun count-and (i n) (and (< i n) (count-and (+ i 1) n)))
 (defun apply-twice (f x) (f (f x)))
-(defun locals (x) (set y (* x 10)) (set x (+ x 1)) (list x y))
+(defun locals (x) {
+    (set y (* x 10))
+    (set x (+ x 1))
+    (list x y)
+})
 (set tests (cat tests (list
   (list "while"                   acc                             10)
-  (list "while value"             (while 0)                       nil)
+  (list "while value"             (while 0 nil)                   nil)
   (list "set value"               (set z 42)                      42)
   (list "set variable"            z                               42)
   (list "defun value"             (twice 21)                      42)
   (list "defun is a fn list"      twice                           '(fn (x) (* x 2)))
-  (list "defun several forms"     (locals 1)                      '(2 10))
+  (list "defun with a block"      (locals 1)                      '(2 10))
   (list "function as argument"    (apply-twice twice 5)           20)
   (list "primitive as argument"   (apply-twice sqrt 16)           2)
   (list "tail call, 100000 deep"  (count-up 0 100000)             100000)
@@ -199,7 +213,10 @@
   (list "help value"              (help 'map)                     nil)
 )))
 
-(defun names-inside (a b) (set c 1) (elt (env) 0))                ; the variables of one call
+(defun names-inside (a b) {                                       ; the variables of one call
+    (set c 1)
+    (elt (env) 0)
+})
 (defun has (name l) (> (sum (list->array (map equal l (list name)))) 0))
 (set tests (cat tests (list
   (list "env shape"               (length (env))                  2)
@@ -210,14 +227,51 @@
   (list "env inside a function"   (names-inside 1 2)              '(a b c))
 )))
 
+; ------------------------------------------------------------------- try, errors
+(defun caught (l i) (try (elt l i) msg (list 'caught msg)))
+(defun deep (n) (+ 1 (deep n)))
+(defun handler-sees-variables (x) {
+    (set y 10)
+    (try (error "no") msg (+ x y))
+})
+(set tests (cat tests (list
+  (list "try without an error"    (try (+ 1 2) msg 'failed)       3)
+  (list "try gives the message"   (try (+ 1 "a") msg msg)         "+: expected a number, got \"a\"")
+  (list "try sets the variable"   { (try (error "bad " 7) why nil) why } "error: bad 7")
+  (list "try names the function"  (caught '(1) 5)                 '(caught "caught > elt: index out of range: 5"))
+  (list "try handler sees the variables" (handler-sees-variables 1) 11)
+  (list "try, then another error" (list (try (+ 1 "a") m 0) (try nosuch m m)) '(0 "unbound: nosuch"))
+  (list "try inside try"          (try (try (error "in") m (error "out, " m)) m m) "error: out, error: in")
+  (list "try recursion too deep"  (try (deep 1) m m)              "deep: recursion too deep")
+  (list "tail calls after a try"  (count-up 0 100000)             100000)
+  (list "error: unbound"          (try nosuch m m)                "unbound: nosuch")
+  (list "error: sizes"            (try (+ [1 2 3] [1 2]) m m)     "+: incompatible sizes")
+  (list "error: index"            (try (elt '(a b) 2) m m)        "elt: index out of range: 2")
+  (list "error: index not whole"  (try (elt '(a b) 0.5) m m)      "elt: index out of range: 0.5")
+  (list "error: index not single" (try (elt '(a b) [0 1]) m m)    "elt: expected a scalar, got [0 1]")
+  (list "error: pick"             (try (pick '(a b) [0 2]) m m)   "pick: index out of range: 2")
+  (list "error: primitive arity"  (try (floor 1 2) m m)           "floor: expected (floor x)")
+  (list "error: form arity"       (try (if) m m)                  "expected (if test then else?)")
+  (list "error: while body is one form" (try (while 1 2 3) m m)   "expected (while test body)")
+  (list "error: fn needs a body"  (try (fn (x)) m m)              "expected (fn params body)")
+  (list "error: arguments"        (try (twice 1 2) m m)           "twice: wrong number of arguments, expected (x)")
+  (list "error: not a function"   (try (5 1) m m)                 "fn: not a function: 5")
+  (list "error: empty array"      (try (maximum []) m m)          "maximum: empty array")
+  (list "error: range"            (try (range 0 1 0) m m)         "range: invalid range")
+  (list "error: cat kinds"        (try (cat '(1) "a") m m)        "cat: expected a list, got \"a\"")
+  (list "error: missing file"     (try (read-file "no-such-file.tmp") m m) "read-file: cannot open no-such-file.tmp")
+)))
+
 ; ------------------------------------------------------------------- runner
-(set failed 0) (set i 0)
-(while (< i (length tests))
-  (set one (elt tests i))
-  (if (equal (elt one 1) (elt one 2))
-      nil
-      (progn (set failed (+ failed 1))
-             (princ (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2)) "\n"))))
-  (set i (+ i 1)))
+(set failed 0)
+(set i 0)
+(while (< i (length tests)) {
+    (set one (elt tests i))
+    (if (equal (elt one 1) (elt one 2)) nil {
+        (set failed (+ failed 1))
+        (princ (str "FAIL  " (elt one 0) ":  got " (list (elt one 1)) "  expected " (list (elt one 2)) "\n"))
+    })
+    (set i (+ i 1))
+})
 (princ (str (length tests) " tests, " failed " failed\n"))
 (if (> failed 0) (error failed " test(s) failed"))

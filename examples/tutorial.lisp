@@ -99,10 +99,13 @@
 (defun square (x) (* x x))
 (println (square 7))                  ; => 49
 
-(defun hypotenuse (a b)
-  (set a2 (square a))                 ; a2 and b2 are local to this call
-  (set b2 (square b))
-  (sqrt (+ a2 b2)))
+; The body of a function is one form. A block, written in braces, holds
+; several forms and gives the value of the last.
+(defun hypotenuse (a b) {
+    (set a2 (square a))               ; a2 and b2 are local to this call
+    (set b2 (square b))
+    (sqrt (+ a2 b2))
+})
 (println (hypotenuse 3 4))            ; => 5
 
 ; A function sees ONLY its own arguments and the variables it sets itself.
@@ -123,9 +126,10 @@
 ; So set can keep a function in a variable of the current call: a helper that
 ; exists only inside quarter. Such a helper cannot call itself, because inside
 ; its own body the name half is not visible.
-(defun quarter (x)
-  (set half (fn (v) (/ v 2)))
-  (half (half x)))
+(defun quarter (x) {
+    (set half (fn (v) (/ v 2)))
+    (half (half x))
+})
 (println (quarter 8))                 ; => 2
 
 ; defun is allowed only at the top level of a file, never inside another form.
@@ -135,19 +139,30 @@
 (println (if (< 1 2) 'smaller 'larger))    ; => smaller
 (println (if (< 2 1) 'smaller))            ; => nil
 
-; progn runs several forms and gives the last value.
-(println (progn (set t1 1) (set t2 2) (+ t1 t2)))    ; => 3
+; if takes one form for each branch. A block does several things in a branch;
+; {a b} is short for (progn a b).
+(println { (set t1 1) (set t2 2) (+ t1 t2) })   ; => 3
+(if (> rate 40000) {
+    (set quality 'high)
+    (set bits 24)
+} {
+    (set quality 'low)
+    (set bits 16)
+})
+(println (list quality bits))         ; => (high 24)
 
 ; and stops at the first false value, or at the first true one.
 (println (and 1 2 3))                 ; => 3
 (println (and 1 0 3))                 ; => 0
 (println (or nil 0 7))                ; => 7
 
-; while repeats its body as long as the test is true.
-(set i 0) (set total 0)
-(while (< i 5)
-  (set total (+ total i))
-  (set i (+ i 1)))
+; while repeats its body, one form, as long as the test is true.
+(set i 0)
+(set total 0)
+(while (< i 5) {
+    (set total (+ total i))
+    (set i (+ i 1))
+})
 (println total)                       ; => 10
 
 ; A function may call itself. When the call is the last thing it does,
@@ -278,11 +293,14 @@
 ; env gives two lists of names: the variables of the place where it is called,
 ; and all the global functions. At the top level the first list is your
 ; top-level variables; inside a function it is that call's arguments and locals.
-(defun inside (a b) (set c (+ a b)) (elt (env) 0))
+(defun inside (a b) {
+    (set c (+ a b))
+    (elt (env) 0)
+})
 (println (inside 1 2))                ; => (a b c)
 (println (length (env)))              ; => 2
 
-; error stops the program with your message. Genesis adds the file, the line
+; error stops the program with your message, unless a try catches it. Genesis adds the file, the line
 ; where the top-level form starts, and the function that was running:
 ;
 ;     (defun check-pitch (p) (if (< p 0) (error "bad pitch: " p) p))
@@ -296,6 +314,15 @@
 ;     (elt '(1 2) 5)      elt: index out of range: 5
 ;     (floor 1 2)         floor: expected (floor x)
 ;     (nosuch 1)          unbound: nosuch
+
+; try runs a form. If the form fails, the error message goes in the variable
+; you name, and the last form is run instead.
+(println (try (elt '(1 2) 5) msg (str "caught: " msg)))    ; => caught: elt: index out of range: 5
+(println (try (+ 1 2) msg 'failed))   ; => 3
+
+(defun safe-elt (l i) (try (elt l i) msg nil))
+(println (safe-elt '(a b c) 1))       ; => b
+(println (safe-elt '(a b c) 7))       ; => nil
 
 (println "end of the tour")           ; => end of the tour
 

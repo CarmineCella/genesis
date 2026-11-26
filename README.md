@@ -69,6 +69,7 @@ sudo make install    # optional: copies genesis to /usr/local/bin, and stdlib.li
 ./genesis                              # starts the interactive prompt (Ctrl-D to leave)
 ./genesis a.lisp b.lisp                # runs the files in order, then stops
 ./genesis src/stdlib.lisp a.lisp       # the same, with the standard library loaded first
+./genesis -i src/stdlib.lisp           # runs the files, then starts the prompt
 ```
 
 The standard library (`not`, `first`, `rest`, `sort`, `assoc`, `println` and others) is written in Genesis and is not loaded automatically: name it before your own files, or type `(load "stdlib.lisp")` at the prompt. A file is looked for in the current folder first, then in `~/.genesis`.
@@ -78,7 +79,7 @@ At the prompt, `(help)` lists every form and function, and `(help 'name)` shows 
 ## Learning the language
 
 - **[examples/tutorial.lisp](examples/tutorial.lisp)** is a tour of the whole language as a runnable file, with the output of each line in a comment. Run it with `./genesis src/stdlib.lisp examples/tutorial.lisp`.
-- **The manual** explains the language step by step and ends with a reference of every form and function. Build it with `make docs`, which needs `python3` and `pdflatex` and writes `docs/Genesis_manual.pdf`. `make install` builds it too, so installing needs the same two programs. The reference section is generated from the sources, so it always matches the interpreter.
+- **The manual** explains the language step by step and ends with a reference of every form and function. Build it with `make docs`, which needs `python3` and `pdflatex` and writes `docs/Genesis_manual.pdf`. `make install` rebuilds it when both are present, and otherwise installs the manual that comes with the repository. The reference section is generated from the sources, so it always matches the interpreter.
 
 ## Using Genesis from C++
 

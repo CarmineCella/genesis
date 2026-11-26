@@ -51,6 +51,9 @@ inline thread_local int depth = 0;                     // nested eval/read/print
 inline thread_local const std::string* fun = nullptr;  // user function being run, for error messages
 inline thread_local const char* prim = nullptr;        // primitive being run, for error messages
 inline const std::string ANON = "fn";       // the name shown for a function called without one
+inline thread_local bool (*hook)() = nullptr;  // the host's callback: called on the interpreter's thread every 1024 evaluations, where it
+inline thread_local unsigned ticks = 0;        // may read fun and depth; if it returns true the computation stops with "interrupted"
+struct Stop : std::runtime_error { using std::runtime_error::runtime_error; };  // that stop: try does not catch it
 
 [[noreturn]] inline void fail(const std::string& m) {  // prefixes "function > primitive: "
     std::string w = fun ? *fun : "";
@@ -59,7 +62,10 @@ inline const std::string ANON = "fn";       // the name shown for a function cal
 }
 struct Guard {  // one per eval/read/print/load call: counts depth, restores the function name
     const std::string* saved = fun;
-    Guard() { if (++depth > MAX_DEPTH) { depth--; fail("recursion too deep"); } }
+    Guard() {
+        if (hook && !(++ticks % 1024) && hook()) { prim = nullptr; throw Stop("interrupted"); }
+        if (++depth > MAX_DEPTH) { depth--; fail("recursion too deep"); }
+    }
     ~Guard() { depth--; fun = saved; }
 };
 inline void drop(const List* p) {  // frees a list without recursing: its sub-lists queue up instead
@@ -139,7 +145,7 @@ inline bool equal(const Val& a, const Val& b) {  // structural equality; primiti
 inline std::string scan(std::istream& in) {  // the next token, "" at end of input; a string token keeps its opening "
     std::string tok;
     for (int c = in.get(); c != EOF; c = in.get()) {
-        if (!isspace(c) && !(c && strchr("\";()[]'", c))) { tok += char(c); continue; }
+        if (!isspace(c) && !(c && strchr("\";()[]{}'", c))) { tok += char(c); continue; }
         if (!tok.empty()) { in.unget(); return tok; }  // the delimiter is the next token: leave it
         if (isspace(c)) continue;
         if (c == ';') { while ((c = in.get()) != EOF && c != '\n') {} continue; }
@@ -156,9 +162,10 @@ inline std::string scan(std::istream& in) {  // the next token, "" at end of inp
 inline Val read(std::istream& in, const std::string& t, bool toplevel = true) {  // the datum that starts with token t
     Guard g;
     if (t.empty()) fail("unexpected end of input");
-    if (t == "(") {
+    if (t == "(" || t == "{") {  // a block {a b} is (progn a b)
         List l;
-        for (std::string u = scan(in); u != ")"; u = scan(in)) l.push_back(read(in, u, false));
+        if (t == "{") l.push_back(Val{Sym{"progn"}});
+        for (std::string u = scan(in); u != (t == "(" ? ")" : "}"); u = scan(in)) l.push_back(read(in, u, false));
         if (!toplevel && !l.empty() && is<Sym>(l[0]) && sym(l[0]) == "defun") fail("defun inside another form");
         return mk(std::move(l));
     }
@@ -171,7 +178,7 @@ inline Val read(std::istream& in, const std::string& t, bool toplevel = true) { 
         }
         return vec(Array(v.data(), v.size()));
     }
-    if (t == ")" || t == "]") fail("unexpected " + t);
+    if (t == ")" || t == "]" || t == "}") fail("unexpected " + t);
     if (t == "'") return mk(List{Val{Sym{"quote"}}, read(in, scan(in), false)});
     if (t[0] == '"') return Val{t.substr(1)};
     char* end;
@@ -182,19 +189,20 @@ inline Val read(std::istream& in, const std::string& t, bool toplevel = true) { 
 
 // ------------------------------------------------------------------ 4. eval
 struct Form { std::string_view name; const char* sig; };          // a special form and its arguments, written as for a primitive
-enum { QUOTE, FN, IF, PROGN, WHILE, SET, DEFUN, AND, OR, CALL };      // the order of the table
-inline const Form forms[] = {
-    {"quote", "x"}, {"fn", "params ..."}, {"if", "test then else?"},  /// The argument itself, not evaluated. `'x` is short for `(quote x)`. | A function without a name. | `then` if `test` is true, otherwise `else` (or `nil`).
-    {"progn", "..."}, {"while", "test ..."}, {"set", "name value"},   /// Runs the forms in order; the value of the last. | Repeats the forms while `test` is true; `nil`. | Gives `name` the value; creates it if new.
-    {"defun", "name params ..."}, {"and", "..."}, {"or", "..."}};     /// Defines a global function. Top level only. | The first false value, or the last value. | The first true value, or the last value.
+enum { QUOTE, FN, IF, PROGN, WHILE, SET, DEFUN, AND, OR, TRY, CALL };  // the order of the table
+inline const Form forms[] = {  // a body is one form: a block {a b ...} holds several
+    {"quote", "x"}, {"fn", "params body"}, {"if", "test then else?"},  /// The argument itself, not evaluated. `'x` is short for `(quote x)`. | A function without a name; `body` is one form. | `then` if `test` is true, otherwise `else` (or `nil`).
+    {"progn", "..."}, {"while", "test body"}, {"set", "name value"},   /// Runs the forms in order; the value of the last. The block `{a b}` is short for `(progn a b)`. | Repeats `body` while `test` is true; `nil`. | Gives `name` the value; creates it if new.
+    {"defun", "name params body"}, {"and", "..."}, {"or", "..."},      /// Defines a global function; `body` is one form. Top level only. | The first false value, or the last value. | The first true value, or the last value.
+    {"try", "form name handler"}};                                     /// The value of `form`; if it fails, the error message goes in the variable `name` and the value is that of `handler`.
 inline void arity(const char* name, const char* sig, size_t n) {  // n arguments given: the usage, if the signature does not allow that
     size_t lo = 0, opt = 0; bool any = false;                     // counted at the last character of each word of the signature
     for (const char* p = sig; *p; p++) if (*p != ' ' && (p[1] == ' ' || !p[1])) { if (*p == '.') any = true; else if (*p == '?') opt++; else lo++; }
     if (n < lo || (!any && n > lo + opt)) fail(std::string("expected (") + name + (*sig ? " " : "") + sig + ")");
 }
 inline Frame& globals(Frame& e) { return e.up ? *e.up : e; }
-inline Frame bind(const Val& f, List& args, Frame* g) {  // f is (fn (params) body...); g is the global frame
-    if (!is<Ptr>(f) || lst(f).size() < 2 || !is<Sym>(lst(f)[0]) || sym(lst(f)[0]) != "fn")
+inline Frame bind(const Val& f, List& args, Frame* g) {  // f is (fn (params) body); g is the global frame
+    if (!is<Ptr>(f) || lst(f).size() != 3 || !is<Sym>(lst(f)[0]) || sym(lst(f)[0]) != "fn")
         fail("not a function: " + show(f));
     const List& ps = lst(lst(f)[1]);
     if (ps.size() != args.size()) fail("wrong number of arguments, expected " + show(lst(f)[1]));
@@ -245,10 +253,10 @@ inline Val eval(Val x, Frame* env) {
             x = l.back();
             continue;
         case WHILE:
-            while (truthy(eval(l[1], env))) for (size_t i = 2; i < l.size(); i++) eval(l[i], env);
+            while (truthy(eval(l[1], env))) eval(l[2], env);
             return Val{};
         case SET: return env->m[sym(l[1])] = eval(l[2], env);
-        case DEFUN: {  // (defun name (params) body...) stores (fn (params) body...) in the global frame
+        case DEFUN: {  // (defun name (params) body) stores (fn (params) body) in the global frame
             const std::string& name = sym(l[1]);
             auto old = g->m.find(name);
             bool fixed = old != g->m.end() && !is<Ptr>(old->second);  // a primitive, or a special form
@@ -266,6 +274,14 @@ inline Val eval(Val x, Frame* env) {
             for (size_t i = 1; i + 1 < l.size(); i++) { Val v = eval(l[i], env); if (truthy(v) != (form == AND)) return v; }
             x = l.back();
             continue;
+        case TRY: {  // the handler is a tail call; the form is not, since the try must stay to catch its error
+            const std::string& name = sym(l[2]);
+            try { return eval(l[1], env); }
+            catch (Stop&) { throw; }
+            catch (std::exception& e) { prim = nullptr; env->m[name] = Val{std::string(e.what())}; }
+            x = l[3];
+            continue;
+        }
         }
 
         Val f = eval(l[0], env);  // an ordinary call: the head is an expression like any other
@@ -275,12 +291,9 @@ inline Val eval(Val x, Frame* env) {
         if (auto p = std::get_if<Prim>(&f.v)) return run(*p, args, *env);
         auto name = is<Sym>(l[0]) && !env->m.count(sym(l[0])) ? g->m.find(sym(l[0])) : g->m.end();  // a local name is not a function's
         fun = name == g->m.end() ? &ANON : &name->first;
-        local = bind(f, args, g);  // tail call: replace the frame and loop
+        local = bind(f, args, g);  // tail call: replace the frame and loop on the body
         env = &local;
-        const List& b = lst(f);
-        if (b.size() < 3) return Val{};
-        for (size_t i = 2; i + 1 < b.size(); i++) eval(b[i], env);
-        x = b.back();
+        x = lst(f)[2];
     }
 }
 inline Val call(const Val& f, List& args, Frame& e) {  // f applied to evaluated arguments: used by apply, map and build
@@ -289,8 +302,7 @@ inline Val call(const Val& f, List& args, Frame& e) {  // f applied to evaluated
     const char* saved = prim;
     fun = &ANON; prim = nullptr;
     Frame fr = bind(f, args, &globals(e));
-    Val r;
-    for (size_t i = 2; i < lst(f).size(); i++) r = eval(lst(f)[i], &fr);
+    Val r = eval(lst(f)[2], &fr);
     prim = saved;
     return r;
 }
@@ -474,6 +486,7 @@ inline Val load(const std::string& name, Frame& env) {  // read and evaluate eve
     std::streamoff at = 0;  // where the current form starts, for the line number of an error
     try {
         for (std::string t; !(t = scan(in)).empty();) { at = in.tellg(); prim = nullptr; v = eval(read(in, t), &env); }
+    } catch (Stop&) { throw;       // a stop from the host goes up as it is
     } catch (std::exception& e) {  // the reader keeps no line count: count the newlines before the form
         in.clear(); in.seekg(0);
         int line = 1;
