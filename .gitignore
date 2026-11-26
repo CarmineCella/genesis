@@ -8,3 +8,4 @@ docs/*.out
 docs/*.toc
 docs/*.fdb_latexmk
 examples/*.tmp
+docs/*.gz
