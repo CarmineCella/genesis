@@ -62,7 +62,8 @@ test: genesis
 
 # The archive of a release, in dist: the program, the libraries, the manual, the examples and their sounds. Under
 # macOS the program is built for both processors, which compiles it twice, and signed with the Developer ID found in
-# the keychain; SIGN_ID=- signs it for this machine only. Neither is part of an ordinary build
+# the keychain; SIGN_ID=- signs it for this machine only. Under Linux it is linked statically, so that it does not
+# depend on the libraries of the distribution. None of this is part of an ordinary build
 OS := $(shell uname -s)
 MACOS_MIN ?= 13.3
 SIGN_ID ?= Developer ID Application
@@ -71,6 +72,7 @@ PLATFORM = macos-universal
 DISTFLAGS = -arch arm64 -arch x86_64 -mmacosx-version-min=$(MACOS_MIN)
 else
 PLATFORM = linux-$(shell uname -m)
+DISTFLAGS = -static
 endif
 DIST = genesis-$(VERSION)-$(PLATFORM)
 
